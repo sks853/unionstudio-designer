@@ -1,0 +1,115 @@
+<link rel="stylesheet" href="/designer/assets/designer.css">
+
+<div class="dz" id="page-designer">
+  <div class="dz-bar">
+    <label class="dz-lbl" for="dz-ws">工作区</label>
+    <select id="dz-ws" class="dz-sel" aria-label="工作区"></select>
+    <button type="button" class="mini ghost" id="dz-ws-new">新建</button>
+    <button type="button" class="mini ghost" id="dz-ws-open">打开目录</button>
+    <span class="dz-sep"></span>
+    <span class="dz-env" id="dz-env">-</span>
+    <span class="dz-grow"></span>
+    <button type="button" class="mini ghost" id="dz-refresh">刷新</button>
+  </div>
+
+  <div class="dz-grid">
+    <aside class="dz-rail">
+      <div class="dz-rail-head"><span>单元</span><button type="button" class="mini ghost" id="dz-unit-new" title="新建单元">＋</button></div>
+      <div class="dz-units" id="dz-units"></div>
+      <div class="dz-rail-foot" id="dz-ws-meta"></div>
+    </aside>
+
+    <section class="dz-tree">
+      <div class="dz-tree-head">
+        <span class="dz-tree-title" id="dz-tree-title">文件</span>
+        <span class="dz-grow"></span>
+        <button type="button" class="mini ghost" id="dz-file-new" title="新建文件">＋</button>
+      </div>
+      <div class="dz-tree-body" id="dz-tree"></div>
+    </section>
+
+    <section class="dz-editor">
+      <div class="dz-tabs" id="dz-tabs"></div>
+      <div class="dz-code">
+        <div class="dz-gutter" id="dz-gutter"></div>
+        <div class="dz-layer">
+          <pre class="dz-hl" id="dz-hl" aria-hidden="true"></pre>
+          <textarea id="dz-ta" spellcheck="false" autocomplete="off" aria-label="代码"></textarea>
+        </div>
+      </div>
+      <div class="dz-status">
+        <span class="dz-pos" id="dz-pos">1:1</span>
+        <span class="dz-lang" id="dz-lang">-</span>
+        <span class="dz-grow"></span>
+        <button type="button" class="dz-issue-btn" id="dz-issue-btn"><b id="dz-issue-count">0</b> 问题</button>
+        <button type="button" class="mini ghost" id="dz-save">保存</button>
+      </div>
+    </section>
+
+    <aside class="dz-side">
+      <div class="dz-ptabs" id="dz-ptabs">
+        <button type="button" data-p="manifest" class="active">清单</button>
+        <button type="button" data-p="problems">问题</button>
+        <button type="button" data-p="build">构建</button>
+        <button type="button" data-p="probe">联调</button>
+        <button type="button" data-p="env">环境</button>
+      </div>
+      <div class="dz-panels">
+        <div class="dz-panel" data-panel="manifest">
+          <div class="dz-manifest" id="dz-manifest"></div>
+        </div>
+
+        <div class="dz-panel" data-panel="problems" hidden>
+          <div class="dz-problems" id="dz-problems"></div>
+        </div>
+
+        <div class="dz-panel" data-panel="build" hidden>
+          <div class="dz-actions">
+            <button type="button" class="mini" id="dz-build">构建</button>
+            <button type="button" class="mini" id="dz-package">打包</button>
+            <button type="button" class="mini primary" id="dz-install">安装到本实例</button>
+          </div>
+          <pre class="dz-log" id="dz-build-out"></pre>
+        </div>
+
+        <div class="dz-panel" data-panel="probe" hidden>
+          <div class="dz-form">
+            <div class="dz-field">
+              <label for="dz-op">操作</label>
+              <input id="dz-op" list="dz-ops" placeholder="describe">
+              <datalist id="dz-ops"></datalist>
+            </div>
+            <div class="dz-field">
+              <label for="dz-args">args（JSON）</label>
+              <textarea id="dz-args" rows="2" placeholder='{"hello":"world"}'></textarea>
+            </div>
+            <label class="chk"><input type="checkbox" id="dz-badcookie"><span>非法 cookie（验证拒绝路径）</span></label>
+            <div class="dz-actions">
+              <button type="button" class="mini primary" id="dz-probe-run">发送一帧</button>
+            </div>
+          </div>
+          <div class="dz-trace" id="dz-trace"></div>
+        </div>
+
+        <div class="dz-panel" data-panel="env" hidden>
+          <dl class="dz-kv" id="dz-env-panel"></dl>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="dz-modal" id="dz-modal" hidden>
+    <div class="dz-modal-box" role="dialog" aria-modal="true">
+      <h3 id="dz-modal-title">标题</h3>
+      <div class="dz-modal-body" id="dz-modal-body"></div>
+      <div class="dz-modal-foot">
+        <button type="button" class="mini ghost" id="dz-modal-cancel">取消</button>
+        <button type="button" class="mini primary" id="dz-modal-ok">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dz-pop" id="dz-pop" hidden></div>
+</div>
+
+<script src="/designer/assets/designer.js"></script>

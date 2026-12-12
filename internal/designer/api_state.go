@@ -1,0 +1,328 @@
+package designer
+
+import (
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"unionstudio/platform/plugin"
+
+	"unionstudiodesigner/internal/scaffold"
+	"unionstudiodesigner/internal/ui"
+	"unionstudiodesigner/internal/workspace"
+)
+
+type unitView struct {
+	workspace.Unit
+	Kind   string `json:"kind"`
+	Entry  string `json:"entry,omitempty"`
+	Issues int    `json:"issues"`
+	Exists bool   `json:"exists"`
+}
+
+type wsView struct {
+	workspace.Ref
+	Exists bool       `json:"exists"`
+	Units  []unitView `json:"units"`
+}
+
+// handleState 是页面首屏与每次刷新拿到的全量快照。
+func (m *Module) handleState(w http.ResponseWriter, r *http.Request) {
+	goVer, goErr := m.goVersion(r.Context())
+	refs := m.store.List()
+	views := make([]wsView, 0, len(refs))
+	for _, ref := range refs {
+		v := wsView{Ref: ref, Units: []unitView{}}
+		ws, err := workspace.Load(ref.Path)
+		if err == nil {
+			v.Exists = true
+			v.Name = ws.Name
+			v.Units = m.unitViews(ws)
+		}
+		views = append(views, v)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"root":         m.opts.Root,
+		"us_root":      m.opts.USRoot,
+		"go":           goVer,
+		"go_error":     goErr,
+		"active":       m.store.Active(),
+		"workspaces":   views,
+		"types":        unitTypes,
+		"plugins_root": m.opts.PluginsRoot,
+		"admin":        m.opts.SelfAdmin,
+		"page":         "/p/designer",
+		"boot_error":   m.bootErr,
+		"index": map[string]any{
+			"root":  m.idx.Root,
+			"err":   m.idx.Err,
+			"files": m.idx.Files,
+			"stats": m.idx.Stats(),
+			"pkgs":  m.idx.Pkgs,
+		},
+	})
+}
+
+func (m *Module) unitViews(ws *workspace.Workspace) []unitView {
+	out := make([]unitView, 0, len(ws.Units))
+	for _, u := range ws.Units {
+		vv := unitView{Unit: u}
+		dir, err := ws.UnitDir(&u)
+		if err != nil {
+			out = append(out, vv)
+			continue
+		}
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			vv.Exists = true
+			st := m.idx.CheckUnit(dir)
+			vv.Issues = len(st.Issues)
+			if st.Manifest != nil {
+				vv.Kind = st.Manifest.Kind
+				vv.Entry = st.Manifest.Entry
+				if st.Manifest.Kind == plugin.KindOneshot && st.Manifest.Entry == "" {
+					vv.Kind = "page"
+				}
+			}
+		}
+		out = append(out, vv)
+	}
+	return out
+}
+
+// handleWorkspaceCreate 新建一个工作区目录并登记。
+func (m *Module) handleWorkspaceCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	if strings.TrimSpace(req.Name) == "" {
+		fail(w, http.StatusBadRequest, "bad_params", "工作区名称不能为空")
+		return
+	}
+	parent := filepath.Join(m.opts.Root, "workspaces")
+	ws, err := workspace.Create(parent, req.Name)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "create_failed", err.Error())
+		return
+	}
+	if _, err := m.store.Register(ws.Root()); err != nil {
+		fail(w, http.StatusInternalServerError, "register_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": refOf(ws.Root()), "path": ws.Root()})
+}
+
+// handleWorkspaceOpen 打开一个已有目录：它必须带 designer.workspace.json。
+func (m *Module) handleWorkspaceOpen(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	path := strings.TrimSpace(req.Path)
+	if path == "" {
+		fail(w, http.StatusBadRequest, "bad_params", "路径不能为空")
+		return
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(m.opts.Root, "workspaces", path)
+	}
+	ws, err := m.store.Register(path)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "open_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": refOf(ws.Root()), "path": ws.Root()})
+}
+
+func (m *Module) handleWorkspaceActive(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	if err := m.store.SetActive(req.ID); err != nil {
+		fail(w, http.StatusNotFound, "unknown_workspace", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (m *Module) handleWorkspaceRemove(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	if err := m.store.Unregister(req.ID); err != nil {
+		fail(w, http.StatusNotFound, "unknown_workspace", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+var reUnitID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
+
+// handleUnitCreate 按类型与形态生成一个单元。
+func (m *Module) handleUnitCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		WS   string `json:"ws"`
+		Type string `json:"type"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	ws, err := m.active(req.WS)
+	if err != nil {
+		fail(w, http.StatusNotFound, "unknown_workspace", err.Error())
+		return
+	}
+	req.ID = strings.TrimSpace(req.ID)
+	if !reUnitID.MatchString(req.ID) {
+		fail(w, http.StatusBadRequest, "bad_params", "id 只能由字母、数字、_ 或 - 组成，长度 1..64")
+		return
+	}
+	if _, exists := ws.Unit(req.ID); exists {
+		fail(w, http.StatusConflict, "exists", "单元 "+req.ID+" 已存在")
+		return
+	}
+	dir := filepath.Join(ws.Root(), "units", req.ID)
+	if _, err := os.Stat(dir); err == nil {
+		fail(w, http.StatusConflict, "exists", "目录已经存在: "+dir)
+		return
+	}
+
+	spec := scaffold.Spec{
+		ID: req.ID, Name: req.Name, Description: "",
+		USRoot: m.opts.USRoot,
+	}
+	switch req.Type {
+	case workspace.UnitUSPage:
+		spec.Kind = scaffold.KindPage
+		if strings.TrimSpace(spec.Name) == "" {
+			spec.Name = req.ID
+		}
+		spec.Description = "纯页面插件：只有清单与页面。"
+	case "", workspace.UnitUSPlugin:
+		spec.Kind = req.Kind
+		if spec.Kind != scaffold.KindService {
+			spec.Kind = scaffold.KindOneshot
+		}
+		if strings.TrimSpace(spec.Name) == "" {
+			spec.Name = req.ID
+		}
+		if spec.Description == "" {
+			if spec.Kind == scaffold.KindService {
+				spec.Description = "常驻插件：平台分配端口并反代。"
+			} else {
+				spec.Description = "一次性插件：一次调用一个进程。"
+			}
+		}
+	default:
+		fail(w, http.StatusBadRequest, "bad_params", "未知单元类型: "+req.Type)
+		return
+	}
+	if err := scaffold.Create(dir, spec); err != nil {
+		fail(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+		return
+	}
+	ws2, err := workspace.Load(ws.Root())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "reload_failed", err.Error())
+		return
+	}
+	unit := workspace.Unit{ID: req.ID, Type: req.Type, Dir: "units/" + req.ID, Label: spec.Name}
+	if unit.Type == "" {
+		unit.Type = workspace.UnitUSPlugin
+	}
+	if err := ws2.AddUnit(unit); err != nil {
+		fail(w, http.StatusInternalServerError, "register_failed", err.Error())
+		return
+	}
+	_ = m.store.Touch(ws2)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unit": unit})
+}
+
+// handleUnitDelete 删除一个单元目录。要求确认串与单元 id 一致：
+// 这是唯一会删用户文件的地方，宁可多一步。
+func (m *Module) handleUnitDelete(w http.ResponseWriter, r *http.Request) {
+	wsID, unitID := query(r, "ws"), query(r, "unit")
+	if query(r, "confirm") != unitID || unitID == "" {
+		fail(w, http.StatusBadRequest, "need_confirm", "删除单元需要 confirm 参数等于单元 id")
+		return
+	}
+	ws, u, dir, err := m.target(wsID, unitID)
+	if err != nil {
+		fail(w, http.StatusNotFound, "not_found", err.Error())
+		return
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		fail(w, http.StatusInternalServerError, "delete_failed", err.Error())
+		return
+	}
+	if err := ws.RemoveUnit(u.ID); err != nil {
+		fail(w, http.StatusInternalServerError, "unregister_failed", err.Error())
+		return
+	}
+	_ = m.store.Touch(ws)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleTree 返回单元下的文件树。
+func (m *Module) handleTree(w http.ResponseWriter, r *http.Request) {
+	_, _, dir, err := m.target(query(r, "ws"), query(r, "unit"))
+	if err != nil {
+		fail(w, http.StatusNotFound, "not_found", err.Error())
+		return
+	}
+	entries, err := workspace.Tree(dir, 0)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "tree_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"root": dir, "entries": entries})
+}
+
+// handleAsset 提供页面自己的样式与脚本。
+func (m *Module) handleAsset(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.PathValue("name"), "/")
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	raw, err := fs.ReadFile(ui.FS, name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctype := "text/plain; charset=utf-8"
+	switch filepath.Ext(name) {
+	case ".js":
+		ctype = "application/javascript; charset=utf-8"
+	case ".css":
+		ctype = "text/css; charset=utf-8"
+	case ".svg":
+		ctype = "image/svg+xml"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(raw)
+}
+
+func refOf(path string) string { return workspace.RefID(path) }

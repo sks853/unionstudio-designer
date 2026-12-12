@@ -1,0 +1,1459 @@
+/*
+ * Designer 页面脚本。
+ *
+ * 结构：状态（S）→ 渲染（工作区/单元/文件树/标签/清单/问题/构建/联调）→
+ * 编辑器（高亮、行号、补全、诊断）。没有框架，因为这一页需要的只有
+ * "局部重绘"与"一个请求返回后重绘哪块"，用几十个函数就够，且不引入构建链。
+ */
+(function () {
+  'use strict';
+
+  var root = document.getElementById('page-designer');
+  if (!root) return;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var apiBase = '/api/designer';
+
+  var S = {
+    state: null,
+    ws: '',
+    unit: '',
+    unitView: null,
+    tree: [],
+    collapsed: {},
+    tabs: [],
+    active: '',
+    manifest: null,
+    draft: null,
+    issues: [],
+    completion: null,
+    busy: false
+  };
+
+  // ---------- 基础工具 ----------
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function enc(s) { return encodeURIComponent(s == null ? '' : s); }
+
+  function api(path, opts) {
+    var o = opts || {};
+    o.headers = Object.assign({ 'Content-Type': 'application/json' }, o.headers || {});
+    return fetch(apiBase + path, o).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+        if (!res.ok) {
+          var msg = data && data.error ? data.error.message : ('HTTP ' + res.status);
+          throw new Error(msg);
+        }
+        return data;
+      });
+    });
+  }
+
+  function post(path, body) {
+    return api(path, { method: 'POST', body: JSON.stringify(body || {}) });
+  }
+
+  var msgTimer = 0;
+  function say(text, bad) {
+    var el = document.querySelector('.dz-msg');
+    if (!el) {
+      el = document.createElement('span');
+      el.className = 'dz-msg';
+      el.style.cssText = 'font-size:11px;color:var(--dim);max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      document.querySelector('.dz-bar').appendChild(el);
+    }
+    el.textContent = text || '';
+    el.style.color = bad ? 'var(--err)' : 'var(--ok)';
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(function () { el.textContent = ''; }, 5000);
+  }
+
+  function unitUrl(q) {
+    return q + (q.indexOf('?') >= 0 ? '&' : '?') + 'ws=' + enc(S.ws) + '&unit=' + enc(S.unit);
+  }
+
+  function activeTab() {
+    for (var i = 0; i < S.tabs.length; i++) if (S.tabs[i].path === S.active) return S.tabs[i];
+    return null;
+  }
+
+  // ---------- 状态与选择 ----------
+
+  function refresh(keep) {
+    return api('/state').then(function (st) {
+      S.state = st;
+      renderBar();
+      renderEnvPanel();
+
+      var wsList = st.workspaces || [];
+      var wsOk = keep && wsList.some(function (w) { return w.id === S.ws; });
+      S.ws = wsOk ? S.ws : (st.active || (wsList[0] && wsList[0].id) || '');
+
+      var wsv = wsList.filter(function (w) { return w.id === S.ws; })[0] || null;
+      var units = wsv ? (wsv.units || []) : [];
+      var uOk = keep && units.some(function (u) { return u.id === S.unit; });
+      var nextUnit = uOk ? S.unit : ((units[0] && units[0].id) || '');
+
+      renderUnits(units);
+      if (!nextUnit) {
+        S.unit = ''; S.unitView = null; S.tree = []; S.tabs = []; S.active = '';
+        renderTabs(); setEditor(''); renderTree(); S.manifest = null; S.draft = null;
+        renderManifest(); renderIssues();
+        $('dz-tree-title').textContent = '文件';
+        return;
+      }
+      if (nextUnit !== S.unit || !keep) {
+        S.tabs = []; S.active = '';
+      }
+      return selectUnit(nextUnit, true);
+    }).catch(function (e) {
+      say(e.message, true);
+    });
+  }
+
+  function selectUnit(id, firstLoad) {
+    S.unit = id;
+    S.unitView = null;
+    var refs = (S.state && S.state.workspaces) || [];
+    for (var i = 0; i < refs.length; i++) {
+      if (refs[i].id !== S.ws) continue;
+      var us = refs[i].units || [];
+      for (var j = 0; j < us.length; j++) if (us[j].id === id) S.unitView = us[j];
+    }
+    renderUnits();
+    return Promise.all([
+      api(unitUrl('/tree')).then(function (d) { S.tree = d.entries || []; }),
+      loadManifest()
+    ]).then(function () {
+      S.collapsed = {};
+      renderTree();
+      renderTabs();
+      var has = function (p) { return S.tree.some(function (e) { return !e.dir && e.path === p; }); };
+      if (!S.tabs.length) {
+        var pick = has('main.go') ? 'main.go' : (has('plugin.json') ? 'plugin.json' : '');
+        if (pick) return openFile(pick);
+        setEditor('');
+      } else {
+        activate(S.active);
+      }
+    }).catch(function (e) { say(e.message, true); });
+  }
+
+  function renderBar() {
+    var sel = $('dz-ws');
+    var list = (S.state && S.state.workspaces) || [];
+    sel.innerHTML = list.map(function (w) {
+      return '<option value="' + esc(w.id) + '"' + (w.id === S.ws ? ' selected' : '') + '>' + esc(w.name) + '</option>';
+    }).join('') || '<option value="">（无工作区）</option>';
+    var env = [];
+    if (S.state) {
+      env.push('US ' + (S.state.us_root || '未找到'));
+      env.push('Go ' + (S.state.go || '未检测'));
+      if (S.state.index && S.state.index.stats) env.push('索引 ' + (S.state.index.stats.types || 0) + ' 类型');
+    }
+    $('dz-env').textContent = env.join('  ·  ');
+    $('dz-env').title = env.join('\n');
+    $('dz-ws-meta').textContent = '';
+    $('dz-ws-meta').title = '';
+  }
+
+  function renderUnits(units) {
+    var wsv = null, refs = (S.state && S.state.workspaces) || [];
+    for (var i = 0; i < refs.length; i++) if (refs[i].id === S.ws) wsv = refs[i];
+    if (!units) units = wsv ? (wsv.units || []) : [];
+    var host = $('dz-units');
+    var foot = $('dz-ws-meta');
+    foot.textContent = wsv ? wsv.path : '';
+    foot.title = foot.textContent;
+    if (!units.length) {
+      host.innerHTML = '<div class="dz-empty">' + (S.ws ? '还没有单元，点右上角 ＋ 新建' : '先新建一个工作区') + '</div>';
+      return;
+    }
+    host.innerHTML = units.map(function (u) {
+      var kind = u.kind === 'service' ? 'svc' : (u.kind === 'page' ? 'page' : '');
+      var kindText = u.kind === 'service' ? '常驻' : (u.kind === 'page' ? '页面' : '一次性');
+      var issues = u.issues > 0 ? '<span class="dz-badge bad">' + u.issues + '</span>' : '';
+      return '<div class="dz-unit' + (u.id === S.unit ? ' active' : '') + '" data-unit="' + esc(u.id) + '">' +
+        '<div class="dz-unit-top"><span class="dz-unit-name">' + esc(u.label || u.id) + '</span>' +
+        '<span class="dz-badge ' + kind + '">' + kindText + '</span>' + issues +
+        '<button class="dz-unit-del" data-del="' + esc(u.id) + '" title="删除单元">×</button></div>' +
+        '<div class="dz-unit-sub">' + esc(u.id) + (u.entry ? ' · ' + esc(u.entry) : '') + '</div>' +
+        '</div>';
+    }).join('');
+    host.querySelectorAll('.dz-unit').forEach(function (el) {
+      el.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-del]')) return;
+        if (el.dataset.unit === S.unit) return;
+        S.tabs = []; S.active = '';
+        selectUnit(el.dataset.unit, false);
+      });
+    });
+    host.querySelectorAll('[data-del]').forEach(function (btn) {
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        removeUnit(btn.dataset.del);
+      });
+    });
+  }
+
+  // ---------- 文件树 ----------
+
+  function buildTree(entries) {
+    var rootNode = { name: '', dir: true, path: '', children: {}, order: [] };
+    entries.forEach(function (e) {
+      var parts = e.path.split('/');
+      var cur = rootNode;
+      parts.forEach(function (p, i) {
+        var last = i === parts.length - 1;
+        if (!cur.children[p]) {
+          cur.children[p] = { name: p, dir: !last, path: parts.slice(0, i + 1).join('/'), children: {}, order: [], entry: last ? e : null };
+          cur.order.push(p);
+        }
+        cur = cur.children[p];
+      });
+    });
+    var sort = function (node) {
+      node.order.sort(function (a, b) {
+        var na = node.children[a], nb = node.children[b];
+        if (na.dir !== nb.dir) return na.dir ? -1 : 1;
+        return a.localeCompare(b);
+      });
+      node.order.forEach(function (k) { sort(node.children[k]); });
+    };
+    sort(rootNode);
+    return rootNode;
+  }
+
+  function renderTree() {
+    var host = $('dz-tree');
+    if (!S.unit) { host.innerHTML = '<div class="dz-tree-empty">选择或新建一个单元</div>'; $('dz-tree-title').textContent = '文件'; return; }
+    $('dz-tree-title').textContent = S.unitView ? (S.unitView.label || S.unit) : S.unit;
+    var tree = buildTree(S.tree);
+    var out = [];
+    var walk = function (node, depth) {
+      node.order.forEach(function (k) {
+        var n = node.children[k];
+        var pad = 4 + depth * 12;
+        var isCol = !!S.collapsed[n.path];
+        if (n.dir) {
+          out.push('<div class="dz-node dir" data-dir="' + esc(n.path) + '" style="padding-left:' + pad + 'px">' +
+            '<span class="ico">' + (isCol ? '▸' : '▾') + '</span><span class="nm">' + esc(n.name) + '</span></div>');
+          if (!isCol) walk(n, depth + 1);
+        } else {
+          var ext = (n.name.split('.').pop() || '').toLowerCase();
+          var ico = ext === 'go' ? '◈' : (ext === 'json' ? '{}' : (ext === 'html' ? '<>' : '·'));
+          out.push('<div class="dz-node' + (n.path === S.active ? ' active' : '') + '" data-file="' + esc(n.path) + '" style="padding-left:' + pad + 'px">' +
+            '<span class="ico">' + ico + '</span><span class="nm">' + esc(n.name) + '</span>' +
+            (n.path === 'plugin.json' ? '' : '<button class="x" data-rm="' + esc(n.path) + '" title="删除文件">×</button>') +
+            '</div>');
+        }
+      });
+    };
+    walk(tree, 0);
+    host.innerHTML = out.join('') || '<div class="dz-tree-empty">空目录</div>';
+    host.querySelectorAll('[data-dir]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var p = el.dataset.dir;
+        if (S.collapsed[p]) delete S.collapsed[p]; else S.collapsed[p] = true;
+        renderTree();
+      });
+    });
+    host.querySelectorAll('[data-file]').forEach(function (el) {
+      el.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-rm]')) return;
+        openFile(el.dataset.file);
+      });
+    });
+    host.querySelectorAll('[data-rm]').forEach(function (btn) {
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        removeFile(btn.dataset.rm);
+      });
+    });
+  }
+
+  async function reloadTree() {
+    if (!S.unit) return;
+    var d = await api(unitUrl('/tree'));
+    S.tree = d.entries || [];
+    renderTree();
+  }
+
+  // ---------- 标签与编辑器 ----------
+
+  function renderTabs() {
+    var host = $('dz-tabs');
+    if (!S.tabs.length) {
+      host.innerHTML = '<div class="dz-tab active" style="cursor:default">（无打开文件）</div>';
+      return;
+    }
+    host.innerHTML = S.tabs.map(function (t) {
+      return '<div class="dz-tab' + (t.path === S.active ? ' active' : '') + (t.dirty ? ' dirty' : '') + '" data-tab="' + esc(t.path) + '">' +
+        '<span class="dot2"></span><span>' + esc(t.path.split('/').pop()) + '</span>' +
+        '<button class="x" data-close="' + esc(t.path) + '" title="关闭">✕</button></div>';
+    }).join('');
+    host.querySelectorAll('[data-tab]').forEach(function (el) {
+      el.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-close]')) return;
+        activate(el.dataset.tab);
+      });
+    });
+    host.querySelectorAll('[data-close]').forEach(function (btn) {
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        closeTab(btn.dataset.close);
+      });
+    });
+  }
+
+  function openFile(path) {
+    var found = S.tabs.filter(function (t) { return t.path === path; })[0];
+    if (found) { activate(path); return Promise.resolve(); }
+    return api(unitUrl('/file') + '&path=' + enc(path)).then(function (d) {
+      S.tabs.push({ path: path, content: d.content, lang: d.language, editable: d.editable, dirty: false });
+      activate(path);
+      renderTree();
+    }).catch(function (e) { say(e.message, true); });
+  }
+
+  function activate(path) {
+    S.active = path;
+    var t = activeTab();
+    if (!t) { renderTabs(); return; }
+    setEditor(t.content);
+    $('dz-lang').textContent = t.lang;
+    renderTabs();
+    renderTree();
+    updatePos();
+    scheduleDiagnose(0);
+    closeCompletion();
+    $('dz-ta').focus();
+  }
+
+  function setEditor(text) {
+    var ta = $('dz-ta');
+    ta.value = text || '';
+    renderHighlight();
+    renderGutter();
+    updatePos();
+  }
+
+  function closeTab(path) {
+    var t = S.tabs.filter(function (x) { return x.path === path; })[0];
+    if (t && t.dirty && !window.confirm('“' + path + '”还有未保存的修改，确定关闭？')) return;
+    S.tabs = S.tabs.filter(function (x) { return x.path !== path; });
+    if (S.active === path) {
+      S.active = S.tabs.length ? S.tabs[S.tabs.length - 1].path : '';
+      if (S.active) activate(S.active); else { setEditor(''); $('dz-lang').textContent = '-'; }
+    }
+    renderTabs();
+  }
+
+  function updateTabContent() {
+    var t = activeTab();
+    if (!t) return;
+    var ta = $('dz-ta');
+    if (t.content === ta.value) return;
+    t.content = ta.value;
+    if (!t.dirty) { t.dirty = true; renderTabs(); }
+  }
+
+  function saveActive() {
+    var t = activeTab();
+    if (!t) return Promise.resolve();
+    if (!t.dirty) return Promise.resolve();
+    return api('/file', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, path: t.path, content: t.content }) })
+      .then(function () {
+        t.dirty = false;
+        renderTabs();
+        say('已保存 ' + t.path);
+        scheduleDiagnose(0);
+        if (t.path === 'plugin.json') loadManifest().then(renderManifest);
+      })
+      .catch(function (e) { say(e.message, true); });
+  }
+
+  function updatePos() {
+    var ta = $('dz-ta');
+    var upto = ta.value.slice(0, ta.selectionStart);
+    var lines = upto.split('\n');
+    $('dz-pos').textContent = lines.length + ':' + (lines[lines.length - 1].length + 1);
+  }
+
+  // ---------- 语法高亮 ----------
+
+  var KW = /^(package|import|func|var|const|type|struct|interface|map|chan|return|if|else|for|range|switch|case|default|go|defer|select|break|continue|fallthrough|nil|true|false|string|int|int8|int16|int32|int64|uint|uint8|uint16|uint32|uint64|float32|float64|bool|byte|rune|error|any)$/;
+
+  function highlightGo(src) {
+    var out = '';
+    var i = 0, n = src.length;
+    while (i < n) {
+      var c = src[i];
+      var two = src.substr(i, 2);
+      if (two === '//') {
+        var e = src.indexOf('\n', i);
+        if (e < 0) e = n;
+        out += '<span class="c">' + esc(src.slice(i, e)) + '</span>';
+        i = e;
+        continue;
+      }
+      if (two === '/*') {
+        var e2 = src.indexOf('*/', i + 2);
+        e2 = e2 < 0 ? n : e2 + 2;
+        out += '<span class="c">' + esc(src.slice(i, e2)) + '</span>';
+        i = e2;
+        continue;
+      }
+      if (c === '"' || c === '`' || c === "'") {
+        var q = c, j = i + 1;
+        while (j < n) {
+          if (q !== '`' && src[j] === '\\') { j += 2; continue; }
+          if (src[j] === q) { j++; break; }
+          if (q !== '`' && src[j] === '\n') break;
+          j++;
+        }
+        out += '<span class="s">' + esc(src.slice(i, j)) + '</span>';
+        i = j;
+        continue;
+      }
+      if (/[A-Za-z_]/.test(c)) {
+        var k = i + 1;
+        while (k < n && /[A-Za-z0-9_]/.test(src[k])) k++;
+        var w = src.slice(i, k);
+        if (KW.test(w)) out += '<span class="k">' + esc(w) + '</span>';
+        else if (/^[A-Z]/.test(w)) out += '<span class="t">' + esc(w) + '</span>';
+        else out += esc(w);
+        i = k;
+        continue;
+      }
+      if (/[0-9]/.test(c)) {
+        var m = i + 1;
+        while (m < n && /[0-9a-fA-FxX._]/.test(src[m])) m++;
+        out += '<span class="n">' + esc(src.slice(i, m)) + '</span>';
+        i = m;
+        continue;
+      }
+      out += esc(c);
+      i++;
+    }
+    return out;
+  }
+
+  function highlightJSON(src) {
+    var out = '';
+    var i = 0, n = src.length;
+    while (i < n) {
+      var c = src[i];
+      if (c === '"') {
+        var j = i + 1;
+        while (j < n) {
+          if (src[j] === '\\') { j += 2; continue; }
+          if (src[j] === '"') { j++; break; }
+          j++;
+        }
+        var rest = src.slice(j);
+        var isKey = /^\s*:/.test(rest);
+        out += '<span class="' + (isKey ? 'key' : 's') + '">' + esc(src.slice(i, j)) + '</span>';
+        i = j;
+        continue;
+      }
+      if (/[0-9-]/.test(c) && /[0-9-]/.test(src[i + 1] || ' ')) {
+        var m = i + 1;
+        while (m < n && /[0-9.eE+-]/.test(src[m])) m++;
+        out += '<span class="n">' + esc(src.slice(i, m)) + '</span>';
+        i = m;
+        continue;
+      }
+      var w = /^(true|false|null)/.exec(src.slice(i, i + 5));
+      if (w && !/[A-Za-z0-9_]/.test(src[i - 1] || '')) {
+        out += '<span class="k">' + w[0] + '</span>';
+        i += w[0].length;
+        continue;
+      }
+      out += esc(c);
+      i++;
+    }
+    return out;
+  }
+
+  function highlightHTML(src) {
+    var out = '';
+    var re = /(<!--[\s\S]*?-->)|(<\/?[A-Za-z][^\s>]*)|("[^"]*")/g;
+    var last = 0, m;
+    while ((m = re.exec(src))) {
+      out += esc(src.slice(last, m.index));
+      if (m[1]) out += '<span class="c">' + esc(m[1]) + '</span>';
+      else if (m[2]) out += '<span class="tag">' + esc(m[2]) + '</span>';
+      else out += '<span class="s">' + esc(m[3]) + '</span>';
+      last = re.lastIndex;
+    }
+    out += esc(src.slice(last));
+    return out;
+  }
+
+  function renderHighlight() {
+    var ta = $('dz-ta');
+    var t = activeTab();
+    var lang = t ? t.lang : 'text';
+    var src = ta.value;
+    var html = lang === 'go' ? highlightGo(src) : (lang === 'json' ? highlightJSON(src) : (lang === 'html' ? highlightHTML(src) : esc(src)));
+    var hl = $('dz-hl');
+    hl.innerHTML = html + '\n';
+    hl.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)';
+  }
+
+  function renderGutter() {
+    var ta = $('dz-ta');
+    var lines = ta.value.split('\n').length;
+    var marks = {};
+    (S.issues || []).forEach(function (it) {
+      if (!it || it.source !== 'code') return;
+      var t = activeTab();
+      if (!t || it.path !== t.path) return;
+      var cur = marks[it.line];
+      if (it.level === 'error' || (it.level === 'warn' && cur !== 'err')) marks[it.line] = 'err';
+      else if (!cur) marks[it.line] = 'warn';
+    });
+    var out = [];
+    for (var i = 1; i <= lines; i++) {
+      out.push('<span class="ln ' + (marks[i] || '') + '">' + i + '</span>');
+    }
+    var g = $('dz-gutter');
+    g.innerHTML = out.join('');
+    g.scrollTop = ta.scrollTop;
+  }
+
+  // ---------- 诊断 ----------
+
+  var diagTimer = 0;
+  function scheduleDiagnose(delay) {
+    clearTimeout(diagTimer);
+    diagTimer = setTimeout(runDiagnose, delay == null ? 600 : delay);
+  }
+
+  function runDiagnose() {
+    var t = activeTab();
+    if (!t || t.lang !== 'go') {
+      S.issues = (S.manifest && S.manifest.issues) || [];
+      renderIssues();
+      renderGutter();
+      return;
+    }
+    api('/diagnose', {
+      method: 'POST',
+      body: JSON.stringify({ ws: S.ws, unit: S.unit, path: t.path, content: t.content })
+    }).then(function (d) {
+      var manifestIssues = (S.manifest && S.manifest.issues) || [];
+      S.issues = (d.issues || []).concat(manifestIssues);
+      renderIssues();
+      renderGutter();
+    }).catch(function () { /* 诊断失败不打断编辑 */ });
+  }
+
+  function renderIssues() {
+    var all = S.issues || [];
+    var errs = all.filter(function (i) { return i.level === 'error'; }).length;
+    var warns = all.filter(function (i) { return i.level === 'warn'; }).length;
+    var btn = $('dz-issue-btn');
+    $('dz-issue-count').textContent = all.length;
+    btn.classList.toggle('has', all.length > 0);
+    btn.title = errs + ' 错误 · ' + warns + ' 警告';
+
+    var host = $('dz-problems');
+    if (!all.length) {
+      host.innerHTML = '<div class="dz-empty">没有问题</div>';
+      return;
+    }
+    var order = { error: 0, warn: 1, info: 2 };
+    all = all.slice().sort(function (a, b) {
+      var oa = order[a.level] == null ? 3 : order[a.level];
+      var ob = order[b.level] == null ? 3 : order[b.level];
+      if (oa !== ob) return oa - ob;
+      if (a.path !== b.path) return (a.path || '').localeCompare(b.path || '');
+      return (a.line || 0) - (b.line || 0);
+    });
+    host.innerHTML = all.map(function (it, idx) {
+      var lv = it.level === 'error' ? '错误' : (it.level === 'warn' ? '警告' : '提示');
+      return '<div class="dz-problem ' + esc(it.level) + '" data-i="' + idx + '">' +
+        '<span class="lv">' + lv + '</span><div style="min-width:0;flex:1">' +
+        '<div class="msg">' + esc(it.message) + '</div>' +
+        (it.hint ? '<div class="hint">' + esc(it.hint) + '</div>' : '') +
+        '</div><span class="loc">' + esc((it.path || '') + (it.line ? ':' + it.line : '')) + '</span></div>';
+    }).join('');
+    host.querySelectorAll('[data-i]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var it = all[Number(el.dataset.i)];
+        if (!it) return;
+        if (it.source === 'manifest' || it.path === 'plugin.json') {
+          showPanel('manifest');
+          return;
+        }
+        jumpTo(it.path, it.line, it.col);
+      });
+    });
+  }
+
+  function jumpTo(path, line, col) {
+    var open = function () {
+      var t = activeTab();
+      if (!t || t.path !== path) return Promise.resolve();
+      var ta = $('dz-ta');
+      var lines = ta.value.split('\n');
+      var off = 0;
+      for (var i = 0; i < Math.min(line - 1, lines.length); i++) off += lines[i].length + 1;
+      off += Math.max(0, (col || 1) - 1);
+      ta.focus();
+      ta.setSelectionRange(off, off);
+      var ratio = (line - 1) / Math.max(1, lines.length);
+      ta.scrollTop = Math.max(0, ratio * ta.scrollHeight - ta.clientHeight / 2);
+      syncScroll();
+      updatePos();
+    };
+    if (activeTab() && activeTab().path === path) return open();
+    return openFile(path).then(open);
+  }
+
+  // ---------- 补全 ----------
+
+  function caretCoords(ta, pos) {
+    var mirror = document.createElement('div');
+    var cs = window.getComputedStyle(ta);
+    ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop',
+      'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth',
+      'borderBottomWidth', 'borderLeftWidth', 'whiteSpace', 'tabSize', 'wordBreak'].forEach(function (k) {
+      mirror.style[k] = cs[k];
+    });
+    var box = ta.getBoundingClientRect();
+    // mirror 必须落在 textarea 的同一位置：只算文本宽度而忽略元素位置，
+    // 浮层会飘到页面左上角去。
+    mirror.style.position = 'fixed';
+    mirror.style.visibility = 'hidden';
+    mirror.style.left = box.left + 'px';
+    mirror.style.top = box.top + 'px';
+    mirror.style.width = ta.clientWidth + 'px';
+    mirror.style.whiteSpace = 'pre';
+    mirror.style.overflow = 'hidden';
+    mirror.textContent = ta.value.slice(0, pos);
+    var span = document.createElement('span');
+    span.textContent = '\u200b';
+    mirror.appendChild(span);
+    document.body.appendChild(mirror);
+    var rect = span.getBoundingClientRect();
+    var lineH = parseFloat(cs.lineHeight || 16) || 16;
+    var left = rect.left - ta.scrollLeft;
+    var top = rect.top - ta.scrollTop + lineH;
+    document.body.removeChild(mirror);
+    left = Math.max(8, Math.min(left, window.innerWidth - 300));
+    top = Math.min(top, window.innerHeight - 220);
+    return { left: left, top: Math.max(8, top) };
+  }
+
+  var compTimer = 0;
+  function scheduleCompletion(force) {
+    clearTimeout(compTimer);
+    compTimer = setTimeout(function () { openCompletion(force); }, force ? 0 : 110);
+  }
+
+  function openCompletion(force) {
+    var t = activeTab();
+    if (!t || t.lang !== 'go') return;
+    var ta = $('dz-ta');
+    var offset = ta.selectionStart;
+    if (offset !== ta.selectionEnd) return;
+    api('/complete', {
+      method: 'POST',
+      body: JSON.stringify({ ws: S.ws, unit: S.unit, path: t.path, content: ta.value, offset: offset })
+    }).then(function (res) {
+      if (!res || !res.items || !res.items.length) { closeCompletion(); return; }
+      S.completion = { items: res.items, index: 0, word: res.word || '', start: offset - (res.word || '').length, ctx: res.context || '' };
+      renderPopup(res.context, ta, offset);
+    }).catch(function () { closeCompletion(); });
+  }
+
+  function renderPopup(ctx, ta, offset) {
+    var pop = $('dz-pop');
+    var c = S.completion;
+    if (!c) return;
+    var items = c.items.slice(0, 200);
+    var html = '<div class="dz-pop-head"><span>' + esc(ctx || '补全') + '</span><span style="margin-left:auto">' + items.length + ' 项</span></div>';
+    html += items.map(function (it, i) {
+      var ic = { field: 'F', method: 'M', func: 'f', type: 'T', const: 'C', var: 'v', keyword: 'k', snippet: '§' }[it.kind] || '·';
+      return '<div class="dz-pop-item' + (i === c.index ? ' sel' : '') + '" data-i="' + i + '">' +
+        '<span class="ic">' + ic + '</span><span class="lb">' + esc(it.label) + '</span>' +
+        '<span class="dt">' + esc(it.detail || '') + '</span></div>';
+    }).join('');
+    var cur = items[c.index];
+    html += '<div class="dz-pop-doc">' + esc(cur ? (cur.doc || cur.detail || cur.label) : '') + '</div>';
+    pop.innerHTML = html;
+    pop.hidden = false;
+    var pos = caretCoords(ta, offset);
+    var h = pop.offsetHeight;
+    var top = pos.top;
+    // 下方放不下就翻到光标上方，别让浮层被视口截掉一半。
+    if (top + h > window.innerHeight - 8) top = Math.max(8, pos.top - h - 24);
+    pop.style.left = Math.round(pos.left) + 'px';
+    pop.style.top = Math.round(top) + 'px';
+    pop.querySelectorAll('[data-i]').forEach(function (el) {
+      el.addEventListener('mousedown', function (ev) {
+        ev.preventDefault();
+        c.index = Number(el.dataset.i);
+        commitCompletion();
+      });
+      el.addEventListener('mouseenter', function () {
+        c.index = Number(el.dataset.i);
+        pop.querySelectorAll('.dz-pop-item').forEach(function (x, i) { x.classList.toggle('sel', i === c.index); });
+      });
+    });
+  }
+
+  function moveCompletion(delta) {
+    var c = S.completion;
+    if (!c) return;
+    c.index = (c.index + delta + c.items.length) % c.items.length;
+    var pop = $('dz-pop');
+    var items = pop.querySelectorAll('.dz-pop-item');
+    items.forEach(function (x, i) { x.classList.toggle('sel', i === c.index); });
+    var sel = items[c.index];
+    if (sel) sel.scrollIntoView({ block: 'nearest' });
+    var doc = pop.querySelector('.dz-pop-doc');
+    var it = c.items[c.index];
+    if (doc && it) doc.textContent = it.doc || it.detail || it.label;
+  }
+
+  function commitCompletion() {
+    var c = S.completion;
+    if (!c) return;
+    var it = c.items[c.index];
+    if (!it) { closeCompletion(); return; }
+    var ta = $('dz-ta');
+    var start = c.start, end = ta.selectionStart;
+    var before = ta.value.slice(0, start), after = ta.value.slice(end);
+    ta.value = before + it.Insert + after;
+    var caret = before.length + it.Insert.length;
+    ta.setSelectionRange(caret, caret);
+    closeCompletion();
+    updateTabContent();
+    renderHighlight();
+    renderGutter();
+    updatePos();
+    ta.focus();
+    scheduleDiagnose(700);
+    if (it.Insert.indexOf('\n') < 0) scheduleCompletion(false);
+  }
+
+  function closeCompletion() {
+    S.completion = null;
+    var pop = $('dz-pop');
+    if (pop) pop.hidden = true;
+  }
+
+  // ---------- 编辑器事件 ----------
+
+  function syncScroll() {
+    var ta = $('dz-ta');
+    $('dz-hl').style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)';
+    $('dz-gutter').scrollTop = ta.scrollTop;
+  }
+
+  function bindEditor() {
+    var ta = $('dz-ta');
+
+    ta.addEventListener('input', function () {
+      updateTabContent();
+      renderHighlight();
+      renderGutter();
+      updatePos();
+      var t = activeTab();
+      if (t && t.lang === 'go') {
+        var pos = ta.selectionStart;
+        var ch = ta.value[pos - 1];
+        if (ch === '.' || ch === ' ') scheduleCompletion(false);
+        else if (/[A-Za-z_]/.test(ch || '')) scheduleCompletion(false);
+        else closeCompletion();
+      }
+      scheduleDiagnose(700);
+    });
+
+    ta.addEventListener('scroll', syncScroll);
+
+    ta.addEventListener('click', function () { updatePos(); closeCompletion(); });
+    ta.addEventListener('keyup', function (ev) {
+      updatePos();
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(ev.key) >= 0) closeCompletion();
+    });
+
+    ta.addEventListener('keydown', function (ev) {
+      var c = S.completion;
+      if (c && !$('dz-pop').hidden) {
+        if (ev.key === 'ArrowDown') { ev.preventDefault(); moveCompletion(1); return; }
+        if (ev.key === 'ArrowUp') { ev.preventDefault(); moveCompletion(-1); return; }
+        if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); commitCompletion(); return; }
+        if (ev.key === 'Escape') { ev.preventDefault(); closeCompletion(); return; }
+      }
+      if (ev.key === 'Escape') { closeCompletion(); return; }
+
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
+        ev.preventDefault();
+        saveActive();
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+        ev.preventDefault();
+        doBuild();
+        showPanel('build');
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === ' ') {
+        ev.preventDefault();
+        scheduleCompletion(true);
+        return;
+      }
+      if (ev.key === 'Tab') {
+        ev.preventDefault();
+        var s = ta.selectionStart, e = ta.selectionEnd;
+        var val = ta.value;
+        if (s !== e && val.slice(s, e).indexOf('\n') >= 0) {
+          var before = val.slice(0, s), sel = val.slice(s, e), after = val.slice(e);
+          var lines = sel.split('\n').map(function (l) { return ev.shiftKey ? l.replace(/^ {1,2}/, '') : '  ' + l; });
+          ta.value = before + lines.join('\n') + after;
+          ta.setSelectionRange(s, s + lines.join('\n').length);
+        } else {
+          ta.value = val.slice(0, s) + '  ' + val.slice(e);
+          ta.setSelectionRange(s + 2, s + 2);
+        }
+        updateTabContent(); renderHighlight(); renderGutter(); updatePos();
+        return;
+      }
+      if (ev.key === 'Enter') {
+        var pos = ta.selectionStart;
+        var lineStart = ta.value.lastIndexOf('\n', pos - 1) + 1;
+        var line = ta.value.slice(lineStart, pos);
+        var indent = (/^\s*/.exec(line) || [''])[0];
+        if (/[{(\[]\s*$/.test(line)) indent += '  ';
+        if (indent) {
+          ev.preventDefault();
+          ta.value = ta.value.slice(0, pos) + '\n' + indent + ta.value.slice(ta.selectionEnd);
+          ta.setSelectionRange(pos + 1 + indent.length, pos + 1 + indent.length);
+          updateTabContent(); renderHighlight(); renderGutter(); updatePos();
+        }
+      }
+    });
+  }
+
+  // ---------- 清单 ----------
+
+  function defaultManifest() {
+    var label = S.unitView ? (S.unitView.label || S.unit) : S.unit;
+    return {
+      id: S.unit, name: label, version: '0.1.0', kind: 'oneshot', container: 'hub',
+      ui: { mode: 'declarative' }, protocol: 1, capabilities: [], config: []
+    };
+  }
+
+  function loadManifest() {
+    if (!S.unit) return Promise.resolve();
+    return api(unitUrl('/manifest')).then(function (d) {
+      S.manifest = d;
+      S.draft = JSON.parse(JSON.stringify(d.manifest || defaultManifest()));
+      normalizeDraft();
+      renderManifest();
+      if (d.issues && d.issues.length) {
+        S.issues = d.issues;
+        renderIssues();
+      }
+    }).catch(function (e) { say(e.message, true); });
+  }
+
+  function normalizeDraft() {
+    var d = S.draft;
+    if (!d.ui) d.ui = { mode: 'declarative' };
+    if (!Array.isArray(d.capabilities)) d.capabilities = [];
+    if (!Array.isArray(d.config)) d.config = [];
+    if (!d.kind) d.kind = 'oneshot';
+    if (d.kind === 'service') {
+      if (!d.service) d.service = { ports: [{ name: 'http', label: 'HTTP 端口' }], mounts: [] };
+      if (!Array.isArray(d.service.ports)) d.service.ports = [];
+      if (!Array.isArray(d.service.mounts)) d.service.mounts = [];
+    }
+  }
+
+  function setPath(obj, path, val) {
+    var parts = path.split('.');
+    var cur = obj;
+    for (var i = 0; i < parts.length - 1; i++) {
+      if (typeof cur[parts[i]] !== 'object' || cur[parts[i]] === null) cur[parts[i]] = {};
+      cur = cur[parts[i]];
+    }
+    cur[parts[parts.length - 1]] = val;
+  }
+
+  function getPath(obj, path) {
+    return path.split('.').reduce(function (o, k) { return o == null ? undefined : o[k]; }, obj);
+  }
+
+  function fInput(label, path, opts) {
+    opts = opts || {};
+    var v = getPath(S.draft, path);
+    if (v === undefined || v === null) v = '';
+    var html = '<div class="dz-field"><label>' + esc(label) + '</label>';
+    if (opts.options) {
+      html += '<select data-path="' + esc(path) + '">' + opts.options.map(function (o) {
+        return '<option value="' + esc(o) + '"' + (String(o) === String(v) ? ' selected' : '') + '>' + esc(o) + '</option>';
+      }).join('') + '</select>';
+    } else {
+      html += '<input data-path="' + esc(path) + '" value="' + esc(v) + '"' + (opts.placeholder ? ' placeholder="' + esc(opts.placeholder) + '"' : '') + '>';
+    }
+    return html + '</div>';
+  }
+
+  function renderManifest() {
+    var host = $('dz-manifest');
+    if (!S.unit || !S.draft) {
+      host.innerHTML = '<div class="dz-empty">选择单元后在这里编辑 plugin.json</div>';
+      return;
+    }
+    var d = S.draft;
+    var html = '';
+    html += '<div class="dz-sec"><h4>基本信息</h4>' +
+      fInput('id', 'id') + fInput('名称', 'name') +
+      '<div class="dz-row2">' + fInput('版本', 'version') + fInput('形态', 'kind', { options: ['oneshot', 'service'] }) + '</div>' +
+      fInput('说明', 'description', { placeholder: '一句话说明这个插件做什么' }) +
+      '<div class="dz-row2">' + fInput('分组', 'container') + fInput('界面', 'ui.mode', { options: ['declarative', 'custom'] }) + '</div>' +
+      '<div class="dz-row2">' + fInput('入口文件', 'entry', { placeholder: '构建产物名，如 hello.exe' }) + fInput('超时(秒)', 'timeout_sec') + '</div>' +
+      '</div>';
+
+    html += '<div class="dz-sec"><h4>能力</h4><div class="dz-chips" id="mf-caps">' +
+      d.capabilities.map(function (c, i) {
+        return '<span class="dz-chip">' + esc(c) + '<button data-cap-del="' + i + '" title="移除">×</button></span>';
+      }).join('') +
+      '<input class="dz-chip-in" id="mf-cap-in" placeholder="输入后回车"></div>' +
+      '<div style="font-size:10.5px;color:var(--dim2)">除 describe 外的每个 op 都要在这里声明，平台按它放行</div></div>';
+
+    html += '<div class="dz-sec"><h4>参数</h4>';
+    if (!d.config.length) {
+      html += '<div class="dz-empty" style="padding:0">没有声明参数</div>';
+    } else {
+      html += '<table class="dz-table"><thead><tr><th>key</th><th>标签</th><th>类型</th><th>默认</th><th></th></tr></thead><tbody>';
+      d.config.forEach(function (f, i) {
+        html += '<tr class="dz-cfg-row" data-row="' + i + '">' +
+          '<td><input data-cfg="key" value="' + esc(f.key || '') + '"></td>' +
+          '<td><input data-cfg="label" value="' + esc(f.label || '') + '"></td>' +
+          '<td><select data-cfg="type">' + ['text', 'password', 'number', 'bool', 'select'].map(function (t) {
+            return '<option value="' + t + '"' + ((f.type || 'text') === t ? ' selected' : '') + '>' + t + '</option>';
+          }).join('') + '</select></td>' +
+          '<td><input data-cfg="default" value="' + esc(f.default || '') + '"></td>' +
+          '<td><button class="rm" data-cfg-del="' + i + '" title="删除">×</button></td></tr>';
+      });
+      html += '</tbody></table>';
+    }
+    html += '<div class="dz-actions"><button class="mini ghost" id="mf-add-cfg">＋ 参数</button></div></div>';
+
+    if (d.kind === 'service') {
+      html += '<div class="dz-sec"><h4>服务</h4>';
+      html += '<table class="dz-table"><thead><tr><th>端口名</th><th>标签</th><th>建议端口</th><th></th></tr></thead><tbody>';
+      d.service.ports.forEach(function (p, i) {
+        html += '<tr><td><input data-port="name" data-i="' + i + '" value="' + esc(p.name || '') + '"></td>' +
+          '<td><input data-port="label" data-i="' + i + '" value="' + esc(p.label || '') + '"></td>' +
+          '<td><input data-port="default" data-i="' + i + '" value="' + esc(p.default || '') + '"></td>' +
+          '<td><button class="rm" data-port-del="' + i + '">×</button></td></tr>';
+      });
+      html += '</tbody></table><div class="dz-actions"><button class="mini ghost" id="mf-add-port">＋ 端口</button></div>';
+      html += '<table class="dz-table"><thead><tr><th>挂载路径</th><th>端口</th><th></th></tr></thead><tbody>';
+      d.service.mounts.forEach(function (m, i) {
+        html += '<tr><td><input data-mount="path" data-i="' + i + '" value="' + esc(m.path || '') + '"></td>' +
+          '<td><input data-mount="port" data-i="' + i + '" value="' + esc(m.port || '') + '"></td>' +
+          '<td><button class="rm" data-mount-del="' + i + '">×</button></td></tr>';
+      });
+      html += '</tbody></table><div class="dz-actions"><button class="mini ghost" id="mf-add-mount">＋ 挂载</button></div>';
+      html += '</div>';
+    }
+
+    html += '<div class="dz-actions"><button class="mini primary" id="mf-save">保存清单</button>' +
+      '<button class="mini ghost" id="mf-reload">重新读取</button></div>';
+    html += '<div class="dz-empty" id="mf-err" hidden style="color:var(--err)"></div>';
+
+    host.innerHTML = html;
+    bindManifest();
+  }
+
+  function bindManifest() {
+    var host = $('dz-manifest');
+    host.querySelectorAll('[data-path]').forEach(function (el) {
+      var handler = function () {
+        var v = el.value;
+        if (el.dataset.path === 'timeout_sec' || el.dataset.path.indexOf('_sec') >= 0) v = Number(v) || 0;
+        setPath(S.draft, el.dataset.path, v);
+        if (el.dataset.path === 'kind') { normalizeDraft(); renderManifest(); }
+      };
+      el.addEventListener('change', handler);
+      el.addEventListener('input', function () {
+        if (el.tagName === 'INPUT' && el.dataset.path !== 'kind') {
+          setPath(S.draft, el.dataset.path, el.value);
+        }
+      });
+    });
+
+    var capIn = $('mf-cap-in');
+    if (capIn) {
+      capIn.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Enter') return;
+        ev.preventDefault();
+        var v = capIn.value.trim().toLowerCase();
+        if (!v) return;
+        if (S.draft.capabilities.indexOf(v) < 0) S.draft.capabilities.push(v);
+        renderManifest();
+        var next = $('mf-cap-in');
+        if (next) next.focus();
+      });
+    }
+    host.querySelectorAll('[data-cap-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        S.draft.capabilities.splice(Number(btn.dataset.capDel), 1);
+        renderManifest();
+      });
+    });
+
+    host.querySelectorAll('.dz-cfg-row').forEach(function (row) {
+      var i = Number(row.dataset.row);
+      row.querySelectorAll('[data-cfg]').forEach(function (el) {
+        el.addEventListener('input', function () { S.draft.config[i][el.dataset.cfg] = el.value; });
+        el.addEventListener('change', function () { S.draft.config[i][el.dataset.cfg] = el.value; });
+      });
+    });
+    host.querySelectorAll('[data-cfg-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () { S.draft.config.splice(Number(btn.dataset.cfgDel), 1); renderManifest(); });
+    });
+    var addCfg = $('mf-add-cfg');
+    if (addCfg) addCfg.addEventListener('click', function () {
+      S.draft.config.push({ key: '', label: '', type: 'text' });
+      renderManifest();
+    });
+
+    host.querySelectorAll('[data-port]').forEach(function (el) {
+      el.addEventListener('input', function () {
+        var i = Number(el.dataset.i);
+        var v = el.dataset.port === 'default' ? (Number(el.value) || 0) : el.value;
+        S.draft.service.ports[i][el.dataset.port] = v;
+      });
+    });
+    host.querySelectorAll('[data-port-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () { S.draft.service.ports.splice(Number(btn.dataset.portDel), 1); renderManifest(); });
+    });
+    var addPort = $('mf-add-port');
+    if (addPort) addPort.addEventListener('click', function () {
+      S.draft.service.ports.push({ name: '', label: '' });
+      renderManifest();
+    });
+    host.querySelectorAll('[data-mount]').forEach(function (el) {
+      el.addEventListener('input', function () {
+        S.draft.service.mounts[Number(el.dataset.i)][el.dataset.mount] = el.value;
+      });
+    });
+    host.querySelectorAll('[data-mount-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () { S.draft.service.mounts.splice(Number(btn.dataset.mountDel), 1); renderManifest(); });
+    });
+    var addMount = $('mf-add-mount');
+    if (addMount) addMount.addEventListener('click', function () {
+      S.draft.service.mounts.push({ path: '/plugin/' + S.unit, port: (S.draft.service.ports[0] || {}).name || 'http' });
+      renderManifest();
+    });
+
+    var save = $('mf-save');
+    if (save) save.addEventListener('click', saveManifest);
+    var reload = $('mf-reload');
+    if (reload) reload.addEventListener('click', function () { loadManifest(); });
+  }
+
+  function cleanManifest(d) {
+    var out = {};
+    Object.keys(d).forEach(function (k) {
+      var v = d[k];
+      if (v === '' || v === null || v === undefined) return;
+      if (Array.isArray(v) && v.length === 0) return;
+      if (k === 'ui' && v) {
+        var ui = {};
+        if (v.mode && v.mode !== 'declarative') ui.mode = v.mode;
+        if (v.layout) ui.layout = v.layout;
+        if (Object.keys(ui).length) out.ui = ui;
+        return;
+      }
+      if (k === 'service' && v) {
+        var svc = { ports: (v.ports || []).filter(function (p) { return p && p.name; }) };
+        var mounts = (v.mounts || []).filter(function (m) { return m && m.path; });
+        if (mounts.length) svc.mounts = mounts;
+        if (v.heartbeat_sec) svc.heartbeat_sec = Number(v.heartbeat_sec);
+        if (svc.ports.length) out.service = svc;
+        return;
+      }
+      if (k === 'config') {
+        var cfg = (v || []).filter(function (f) { return f && f.key; }).map(function (f) {
+          var o = { key: f.key };
+          ['label', 'type', 'default', 'placeholder', 'hint', 'scope'].forEach(function (x) { if (f[x]) o[x] = f[x]; });
+          if (f.required) o.required = true;
+          return o;
+        });
+        if (cfg.length) out.config = cfg;
+        return;
+      }
+      if (k === 'protocol') { out.protocol = 1; return; }
+      out[k] = v;
+    });
+    if (!out.protocol) out.protocol = 1;
+    return out;
+  }
+
+  function saveManifest() {
+    var err = $('mf-err');
+    if (err) err.hidden = true;
+    var body = cleanManifest(S.draft);
+    api('/manifest', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, manifest: body }) })
+      .then(function (st) {
+        S.manifest = st;
+        S.draft = JSON.parse(JSON.stringify(st.manifest || defaultManifest()));
+        normalizeDraft();
+        renderManifest();
+        S.issues = st.issues || [];
+        renderIssues();
+        renderGutter();
+        reloadTree();
+        say('清单已保存');
+        if (S.tabs.some(function (t) { return t.path === 'plugin.json'; })) {
+          var t = S.tabs.filter(function (x) { return x.path === 'plugin.json'; })[0];
+          api(unitUrl('/file') + '&path=plugin.json').then(function (d) {
+            t.content = d.content; t.dirty = false;
+            if (S.active === 'plugin.json') setEditor(d.content);
+            renderTabs();
+          });
+        }
+      })
+      .catch(function (e) {
+        if (err) { err.hidden = false; err.textContent = e.message; }
+        say(e.message, true);
+      });
+  }
+
+  // ---------- 构建 / 打包 / 安装 ----------
+
+  var buildLog = [];
+
+  function logLine(text) {
+    buildLog.push(text);
+    if (buildLog.length > 400) buildLog = buildLog.slice(-400);
+    $('dz-build-out').textContent = buildLog.join('\n');
+    $('dz-build-out').scrollTop = $('dz-build-out').scrollHeight;
+  }
+
+  function stamp(text) {
+    var d = new Date();
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return '[' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + '] ' + text;
+  }
+
+  function activeUnitOk() {
+    if (!S.unit) { say('先选择一个单元', true); return false; }
+    return true;
+  }
+
+  function doBuild() {
+    if (!activeUnitOk()) return Promise.resolve();
+    logLine(stamp('构建 ' + S.unit + ' …'));
+    return post('/build', { ws: S.ws, unit: S.unit }).then(function (res) {
+      if (res.output) logLine(res.output.trim());
+      logLine(stamp(res.ok ? '构建成功（' + res.ms + ' ms）' : '构建失败：' + (res.error || '')));
+      if (res.ok) { reloadTree(); loadManifest().then(renderManifest); }
+      return res;
+    }).catch(function (e) { logLine(stamp('构建失败：' + e.message)); });
+  }
+
+  function doPackage() {
+    if (!activeUnitOk()) return Promise.resolve();
+    logLine(stamp('打包 ' + S.unit + ' …'));
+    return post('/package', { ws: S.ws, unit: S.unit }).then(function (res) {
+      if (res.build && res.build.output) logLine(res.build.output.trim());
+      if (!res.ok) { logLine(stamp('打包失败：' + (res.error || ''))); return; }
+      logLine(stamp('已打包 ' + res.package.path + '（' + res.package.size + ' 字节）'));
+    }).catch(function (e) { logLine(stamp('打包失败：' + e.message)); });
+  }
+
+  function doInstall() {
+    if (!activeUnitOk()) return Promise.resolve();
+    logLine(stamp('安装到本实例：构建 → 打包 → 安装 …'));
+    return post('/install', { ws: S.ws, unit: S.unit }).then(function (res) {
+      if (res.build && res.build.output) logLine(res.build.output.trim());
+      if (!res.ok) { logLine(stamp('安装失败：' + (res.error || ''))); return; }
+      var p = res.plugin || res.install || {};
+      logLine(stamp('已安装 ' + (p.id || S.unit) + ' ' + (p.version || '') + '，状态 ' + (p.loaded ? '已加载' : '未加载')));
+      if (res.service_error) logLine('常驻启动: ' + res.service_error);
+      loadManifest().then(renderManifest);
+      refresh(true);
+    }).catch(function (e) { logLine(stamp('安装失败：' + e.message)); });
+  }
+
+  // ---------- 联调 ----------
+
+  function renderTrace(res) {
+    var host = $('dz-trace');
+    if (!host) return;
+    if (!res) { host.innerHTML = ''; return; }
+    var frames = res.frames || [];
+    var head = '<div class="dz-frame ' + (res.ok ? 'out' : 'err') + '"><div class="dz-frame-head"><b>' +
+      (res.ok ? '通过' : '未通过') + '</b><span>' + res.ms + ' ms</span><span>退出码 ' + res.exit_code + '</span>' +
+      (res.heartbeats ? '<span>心跳 ' + res.heartbeats + '</span>' : '') + '</div>' +
+      (res.error ? '<div class="dz-frame-body" style="color:var(--err)">' + esc(res.error) + '</div>' : '') +
+      '<div class="dz-frame-head" style="margin-top:4px">握手 ' + (res.handshake_ok ? '正常' : '异常') +
+      '</div></div>';
+    var rows = frames.map(function (f) {
+      var cls = f.dir === 'in' ? 'in' : 'out';
+      if (f.kind === 'error') cls = 'err';
+      if (f.kind === 'host') cls = 'host';
+      var arrow = f.dir === 'in' ? '→' : '←';
+      return '<div class="dz-frame ' + cls + '"><div class="dz-frame-head"><b>' + arrow + ' ' + esc(f.kind) + '</b>' +
+        '<span>' + f.at_ms + ' ms</span><span>' + esc(f.note || '') + '</span></div>' +
+        '<div class="dz-frame-body">' + esc(f.text) + '</div></div>';
+    }).join('');
+    host.innerHTML = head + rows + (res.stderr ? '<div class="dz-frame err"><div class="dz-frame-head"><b>stderr</b></div><div class="dz-frame-body">' + esc(res.stderr) + '</div></div>' : '');
+  }
+
+  function runProbe() {
+    if (!activeUnitOk()) return;
+    var op = ($('dz-op').value || '').trim() || 'describe';
+    var args = ($('dz-args').value || '').trim();
+    $('dz-trace').innerHTML = '<div class="dz-empty">运行中…</div>';
+    post('/probe', {
+      ws: S.ws, unit: S.unit, op: op, args: args,
+      bad_cookie: $('dz-badcookie').checked
+    }).then(function (res) {
+      if (res.result) renderTrace(res.result);
+      else {
+        $('dz-trace').innerHTML = '<div class="dz-empty" style="color:var(--err)">' + esc(res.error || '没有结果') + '</div>';
+      }
+      say(res.ok ? '联调通过' : '联调未通过', !res.ok);
+    }).catch(function (e) {
+      $('dz-trace').innerHTML = '<div class="dz-empty" style="color:var(--err)">' + esc(e.message) + '</div>';
+    });
+  }
+
+  // ---------- 环境 ----------
+
+  function renderEnvPanel() {
+    var host = $('dz-env-panel');
+    if (!host || !S.state) return;
+    var i = S.state.index || {};
+    var st = i.stats || {};
+    var rows = [
+      ['实例根', S.state.root],
+      ['US 源码', S.state.us_root || '未找到'],
+      ['Go', S.state.go || (S.state.go_error ? '不可用' : '未检测')],
+      ['插件池', S.state.plugins_root],
+      ['控制台', S.state.admin],
+      ['索引', (st.types || 0) + ' 类型 / ' + (st.fields || 0) + ' 字段 / ' + (st.funcs || 0) + ' 函数'],
+      ['契约包', (i.pkgs || []).join(', ') || '—']
+    ];
+    if (i.err) rows.push(['索引错误', i.err]);
+    if (S.state.boot_error) rows.push(['示例工作区', S.state.boot_error]);
+    host.innerHTML = rows.map(function (r) {
+      return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1] || '—') + '</dd>';
+    }).join('');
+  }
+
+  function renderProbeOps() {
+    var ops = ['describe'];
+    var extra = [];
+    if (S.manifest) {
+      (S.manifest.ops || []).forEach(function (o) { extra.push(o); });
+      if (S.manifest.manifest && S.manifest.manifest.capabilities) {
+        S.manifest.manifest.capabilities.forEach(function (c) { extra.push(c); });
+      }
+    }
+    extra.forEach(function (o) { if (ops.indexOf(o) < 0) ops.push(o); });
+    $('dz-ops').innerHTML = ops.map(function (o) { return '<option value="' + esc(o) + '">'; }).join('');
+    if (!$('dz-op').value) $('dz-op').value = 'describe';
+  }
+
+  // ---------- 面板切换 ----------
+
+  function showPanel(name) {
+    document.querySelectorAll('#dz-ptabs button').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.p === name);
+    });
+    document.querySelectorAll('.dz-panel').forEach(function (p) {
+      p.hidden = p.dataset.panel !== name;
+    });
+  }
+
+  // ---------- 弹窗 ----------
+
+  function ask(title, fields) {
+    return new Promise(function (resolve) {
+      var modal = $('dz-modal');
+      $('dz-modal-title').textContent = title;
+      var body = $('dz-modal-body');
+      body.innerHTML = fields.map(function (f, i) {
+        if (f.type === 'select') {
+          return '<div class="dz-field"><label>' + esc(f.label) + '</label><select data-f="' + esc(f.key) + '">' +
+            f.options.map(function (o) {
+              var val = typeof o === 'string' ? o : o.value;
+              var lab = typeof o === 'string' ? o : (o.label || o.value);
+              return '<option value="' + esc(val) + '"' + (f.value === val ? ' selected' : '') + '>' + esc(lab) + '</option>';
+            }).join('') + '</select></div>';
+        }
+        return '<div class="dz-field"><label>' + esc(f.label) + '</label><input data-f="' + esc(f.key) + '" value="' + esc(f.value || '') + '" placeholder="' + esc(f.placeholder || '') + '"></div>';
+      }).join('');
+      modal.hidden = false;
+      var first = body.querySelector('input,select');
+      if (first) first.focus();
+
+      var close = function (val) {
+        modal.hidden = true;
+        $('dz-modal-ok').onclick = null;
+        $('dz-modal-cancel').onclick = null;
+        document.removeEventListener('keydown', onKey);
+        resolve(val);
+      };
+      var collect = function () {
+        var out = {};
+        body.querySelectorAll('[data-f]').forEach(function (el) { out[el.dataset.f] = el.value; });
+        return out;
+      };
+      var onKey = function (ev) {
+        if (ev.key === 'Escape') { ev.preventDefault(); close(null); }
+        if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); close(collect()); }
+      };
+      document.addEventListener('keydown', onKey);
+      $('dz-modal-ok').onclick = function () { close(collect()); };
+      $('dz-modal-cancel').onclick = function () { close(null); };
+    });
+  }
+
+  function removeUnit(id) {
+    ask('删除单元 ' + id, [{ key: 'confirm', label: '输入单元 id 确认删除（目录会一起删掉）', placeholder: id }]).then(function (v) {
+      if (!v || v.confirm !== id) return;
+      api('/units?ws=' + enc(S.ws) + '&unit=' + enc(id) + '&confirm=' + enc(id), { method: 'DELETE' })
+        .then(function () {
+          if (S.unit === id) { S.unit = ''; S.tabs = []; S.active = ''; }
+          return refresh(true);
+        })
+        .catch(function (e) { say(e.message, true); });
+    });
+  }
+
+  function removeFile(path) {
+    ask('删除文件 ' + path, [{ key: 'ok', label: '输入 yes 确认', placeholder: 'yes' }]).then(function (v) {
+      if (!v || v.ok.trim().toLowerCase() !== 'yes') return;
+      post('/file', { ws: S.ws, unit: S.unit, op: 'delete', path: path })
+        .then(function () {
+          S.tabs = S.tabs.filter(function (t) { return t.path !== path; });
+          if (S.active === path) { S.active = S.tabs.length ? S.tabs[0].path : ''; if (S.active) activate(S.active); else setEditor(''); }
+          renderTabs();
+          return reloadTree();
+        })
+        .catch(function (e) { say(e.message, true); });
+    });
+  }
+
+  // ---------- 按钮 ----------
+
+  function bindUI() {
+    $('dz-ws').addEventListener('change', function (ev) {
+      S.ws = ev.target.value;
+      S.unit = ''; S.tabs = []; S.active = '';
+      post('/workspaces/active', { id: S.ws }).then(function () { refresh(true); }).catch(function (e) { say(e.message, true); });
+    });
+
+    $('dz-ws-new').addEventListener('click', function () {
+      ask('新建工作区', [{ key: 'name', label: '名称', placeholder: '例如：我的插件工坊' }]).then(function (v) {
+        if (!v || !v.name.trim()) return;
+        post('/workspaces', { name: v.name.trim() }).then(function () { refresh(false); });
+      });
+    });
+
+    $('dz-ws-open').addEventListener('click', function () {
+      ask('打开已有工作区', [{ key: 'path', label: '目录路径（相对 run/workspaces 或绝对路径）', placeholder: 'D:\\dev\\my-workspace' }]).then(function (v) {
+        if (!v || !v.path.trim()) return;
+        post('/workspaces/open', { path: v.path.trim() }).then(function () { refresh(false); })
+          .catch(function (e) { say(e.message, true); });
+      });
+    });
+
+    $('dz-unit-new').addEventListener('click', function () {
+      if (!S.ws) { say('先新建一个工作区', true); return; }
+      var types = (S.state && S.state.types) || [];
+      ask('新建单元', [
+        { key: 'type', label: '类型', type: 'select', options: types.map(function (t) { return { value: t.id, label: t.label }; }) },
+        { key: 'kind', label: '形态', type: 'select', options: [{ value: 'oneshot', label: '一次性（oneshot）' }, { value: 'service', label: '常驻（service）' }] },
+        { key: 'id', label: 'id（同时作为目录名）', placeholder: 'hello-world' },
+        { key: 'name', label: '名称', placeholder: '你好世界' }
+      ]).then(function (v) {
+        if (!v || !v.id.trim()) return;
+        post('/units', { ws: S.ws, type: v.type, kind: v.kind, id: v.id.trim(), name: v.name.trim() })
+          .then(function () { S.unit = v.id.trim(); S.tabs = []; refresh(true); })
+          .catch(function (e) { say(e.message, true); });
+      });
+    });
+
+    $('dz-file-new').addEventListener('click', function () {
+      if (!S.unit) { say('先选择单元', true); return; }
+      ask('新建文件', [{ key: 'path', label: '相对路径', placeholder: 'internal/util.go' }]).then(function (v) {
+        if (!v || !v.path.trim()) return;
+        post('/file', { ws: S.ws, unit: S.unit, op: 'new', path: v.path.trim() })
+          .then(function () { return reloadTree().then(function () { openFile(v.path.trim()); }); })
+          .catch(function (e) { say(e.message, true); });
+      });
+    });
+
+    $('dz-refresh').addEventListener('click', function () { refresh(true); });
+    $('dz-save').addEventListener('click', saveActive);
+    $('dz-issue-btn').addEventListener('click', function () { showPanel('problems'); });
+    $('dz-build').addEventListener('click', doBuild);
+    $('dz-package').addEventListener('click', doPackage);
+    $('dz-install').addEventListener('click', doInstall);
+    $('dz-probe-run').addEventListener('click', runProbe);
+
+    document.querySelectorAll('#dz-ptabs button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        showPanel(b.dataset.p);
+        if (b.dataset.p === 'manifest') renderManifest();
+        if (b.dataset.p === 'probe') renderProbeOps();
+      });
+    });
+
+    window.addEventListener('resize', closeCompletion);
+  }
+
+  // ---------- 壳子文案 ----------
+  //
+  // US 的导航与副标题固定走 dict["nav.<id>"]，而产品页不能往平台字典里加键
+  // （那是内核的内嵌资源）。这里在壳子完成 i18n 之后把两处文字改回产品自己的
+  // 说法，避免界面上直接出现 nav.designer 这样的键名。
+  function patchShell() {
+    var nav = document.querySelector('nav a[data-page="designer"] [data-i18n]');
+    if (nav && nav.textContent.trim() !== '插件设计器') nav.textContent = '插件设计器';
+    var sub = document.querySelector('.ptitle [data-i18n^="page."]');
+    if (sub) sub.textContent = '工作区 · 补全 · 联调';
+    if (document.title.indexOf('插件设计器') < 0) document.title = '插件设计器 · ' + document.title;
+  }
+
+  function scheduleShellPatch() {
+    patchShell();
+    window.addEventListener('load', patchShell);
+    setTimeout(patchShell, 120);
+    setTimeout(patchShell, 600);
+  }
+
+  // ---------- 启动 ----------
+
+  bindUI();
+  bindEditor();
+  scheduleShellPatch();
+  refresh(false).then(function () {
+    renderProbeOps();
+    if (S.state && S.state.boot_error) say('示例工作区创建失败: ' + S.state.boot_error, true);
+  });
+})();
