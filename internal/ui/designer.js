@@ -1481,52 +1481,10 @@
     window.addEventListener('resize', closeCompletion);
   }
 
-  // ---------- 壳子文案 ----------
-  //
-  // 壳子把导航与副标题写成 data-i18n="nav.<id>" / "page.<id>.sub"，再让前端用
-  // 平台字典填字；字典里没有产品的键，界面上就会直接显示 nav.designer 这样的
-  // 键名。产品的页面结构里没有加字典的口子，所以在壳子填完之后把这两处接管：
-  // 摘掉 data-i18n（填字脚本靠它选元素）并写自己的文案，再用 MutationObserver
-  // 兜住晚到的填充。
-  var SHELL_NAV = '插件设计器';
-  var SHELL_SUB = '工作区 · 补全 · 联调';
-
-  function fixShell() {
-    var link = document.querySelector('#nav a[data-page="designer"]');
-    if (link) {
-      var span = link.querySelector('[data-i18n]');
-      if (span) {
-        span.removeAttribute('data-i18n');
-        if (span.textContent !== SHELL_NAV) span.textContent = SHELL_NAV;
-      }
-    }
-    var sub = document.querySelector('.ptitle [data-i18n^="page.designer"]');
-    if (sub) {
-      sub.removeAttribute('data-i18n');
-      if (sub.textContent !== SHELL_SUB) sub.textContent = SHELL_SUB;
-    }
-    if (document.title.indexOf(SHELL_NAV) !== 0) document.title = SHELL_NAV + ' · UnionStudio';
-  }
-
-  function watchShell() {
-    fixShell();
-    var nav = document.getElementById('nav');
-    if (nav && window.MutationObserver) {
-      var mo = new MutationObserver(fixShell);
-      mo.observe(nav, { childList: true, subtree: true, characterData: true });
-      // 壳子只在首屏填一次字，几秒后就不必再看了。
-      setTimeout(function () { mo.disconnect(); fixShell(); }, 5000);
-    }
-    window.addEventListener('load', fixShell);
-    setTimeout(fixShell, 120);
-    setTimeout(fixShell, 600);
-  }
-
   // ---------- 启动 ----------
 
   bindUI();
   bindEditor();
-  watchShell();
   refresh(false).then(function () {
     renderProbeOps();
     if (S.state && S.state.boot_error) say('示例工作区创建失败: ' + S.state.boot_error, true);

@@ -96,8 +96,16 @@ func main() {
 		Commit:     commit,
 		BuildTime:  buildTime,
 		ConfigPath: cfgPath,
+		// 页面文案走平台字典：内核先合并这份词典再渲染，
+		// 导航、副标题、浏览器标题都从同一处取字，产品侧不再改壳子 DOM。
+		Dict: map[string]map[string]string{
+			"zh": {
+				"nav.designer": "插件设计器",
+			},
+		},
 		Pages: []platform.Page{{
-			ID: "designer", Label: "插件设计器", Icon: "✎", Order: 20,
+			ID: "designer", Label: "插件设计器", LabelKey: "nav.designer",
+			Sub: "工作区 · 补全 · 联调", Icon: "✎", Order: 20,
 			Template: "page.html", FS: ui.FS,
 		}},
 		Modules: []platform.Module{mod},
