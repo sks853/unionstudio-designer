@@ -35,6 +35,9 @@ type Options struct {
 	PluginsRoot string
 	// GoBin 是 go 可执行文件，默认从 PATH 找。
 	GoBin string
+	// Version 与 Commit 由构建时注入，仅用于界面展示。
+	Version string
+	Commit  string
 }
 
 // Module 是注册给平台的产品模块。

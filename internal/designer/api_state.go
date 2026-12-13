@@ -46,6 +46,8 @@ func (m *Module) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"root":         m.opts.Root,
+		"version":      m.opts.Version,
+		"commit":       m.opts.Commit,
 		"us_root":      m.opts.USRoot,
 		"go":           goVer,
 		"go_error":     goErr,

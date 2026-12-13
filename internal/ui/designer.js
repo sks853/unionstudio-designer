@@ -46,6 +46,15 @@
     return LANG_LABEL[lang] || (lang ? String(lang) : '纯文本');
   }
 
+  // appVersion：构建时注入的版本与提交号，缺失时只显示 dev。
+  function appVersion() {
+    var st = S.state || {};
+    var v = st.version || 'dev';
+    var c = st.commit;
+    if (!c || c === 'none') return v;
+    return v + ' · ' + c;
+  }
+
   function enc(s) { return encodeURIComponent(s == null ? '' : s); }
 
   function api(path, opts) {
@@ -1285,6 +1294,7 @@
     var i = S.state.index || {};
     var st = i.stats || {};
     var rows = [
+      ['设计器版本', appVersion()],
       ['实例根', S.state.root],
       ['US 源码', S.state.us_root || '未找到'],
       ['Go 工具链', goLabel(S.state.go)],

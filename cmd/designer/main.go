@@ -76,6 +76,8 @@ func main() {
 		USRoot:      usr,
 		SelfAdmin:   adminAddr,
 		PluginsRoot: pluginsRoot,
+		Version:     version,
+		Commit:      commit,
 	})
 	if err != nil {
 		fatal(err)
