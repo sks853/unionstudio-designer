@@ -38,6 +38,14 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  var LANG_LABEL = {
+    go: 'Go', json: 'JSON', html: 'HTML', css: 'CSS',
+    js: 'JavaScript', md: 'Markdown', text: '纯文本', '-': '-'
+  };
+  function langLabel(lang) {
+    return LANG_LABEL[lang] || (lang ? String(lang) : '纯文本');
+  }
+
   function enc(s) { return encodeURIComponent(s == null ? '' : s); }
 
   function api(path, opts) {
@@ -328,7 +336,7 @@
     var t = activeTab();
     if (!t) { renderTabs(); return; }
     setEditor(t.content);
-    $('dz-lang').textContent = t.lang;
+    $('dz-lang').textContent = langLabel(t.lang);
     renderTabs();
     renderTree();
     updatePos();
@@ -924,7 +932,9 @@
     var html = '<div class="dz-field"><label>' + esc(label) + '</label>';
     if (opts.options) {
       html += '<select data-path="' + esc(path) + '">' + opts.options.map(function (o) {
-        return '<option value="' + esc(o) + '"' + (String(o) === String(v) ? ' selected' : '') + '>' + esc(o) + '</option>';
+        var val = typeof o === 'string' ? o : o.value;
+        var lab = typeof o === 'string' ? o : (o.label || o.value);
+        return '<option value="' + esc(val) + '"' + (String(val) === String(v) ? ' selected' : '') + '>' + esc(lab) + '</option>';
       }).join('') + '</select>';
     } else {
       html += '<input data-path="' + esc(path) + '" value="' + esc(v) + '"' + (opts.placeholder ? ' placeholder="' + esc(opts.placeholder) + '"' : '') + '>';
@@ -941,10 +951,14 @@
     var d = S.draft;
     var html = '';
     html += '<div class="dz-sec"><h4>基本信息</h4>' +
-      fInput('id', 'id') + fInput('名称', 'name') +
-      '<div class="dz-row2">' + fInput('版本', 'version') + fInput('形态', 'kind', { options: ['oneshot', 'service'] }) + '</div>' +
+      fInput('标识', 'id') + fInput('名称', 'name') +
+      '<div class="dz-row2">' + fInput('版本', 'version') + fInput('形态', 'kind', {
+        options: [{ value: 'oneshot', label: '一次性' }, { value: 'service', label: '常驻' }]
+      }) + '</div>' +
       fInput('说明', 'description', { placeholder: '一句话说明这个插件做什么' }) +
-      '<div class="dz-row2">' + fInput('分组', 'container') + fInput('界面', 'ui.mode', { options: ['declarative', 'custom'] }) + '</div>' +
+      '<div class="dz-row2">' + fInput('分组', 'container') + fInput('界面', 'ui.mode', {
+        options: [{ value: 'declarative', label: '平台排版' }, { value: 'custom', label: '自定义页面' }]
+      }) + '</div>' +
       '<div class="dz-row2">' + fInput('入口文件', 'entry', { placeholder: '构建产物名，如 hello.exe' }) + fInput('超时(秒)', 'timeout_sec') + '</div>' +
       '</div>';
 
@@ -953,19 +967,23 @@
         return '<span class="dz-chip">' + esc(c) + '<button data-cap-del="' + i + '" title="移除">×</button></span>';
       }).join('') +
       '<input class="dz-chip-in" id="mf-cap-in" placeholder="输入后回车"></div>' +
-      '<div style="font-size:10.5px;color:var(--dim2)">除 describe 外的每个 op 都要在这里声明，平台按它放行</div></div>';
+      '<div style="font-size:10.5px;color:var(--dim2)">除 describe 外的每个操作都要在这里声明，平台按它放行</div></div>';
 
     html += '<div class="dz-sec"><h4>参数</h4>';
     if (!d.config.length) {
       html += '<div class="dz-empty" style="padding:0">没有声明参数</div>';
     } else {
-      html += '<table class="dz-table"><thead><tr><th>key</th><th>标签</th><th>类型</th><th>默认</th><th></th></tr></thead><tbody>';
+      html += '<table class="dz-table"><thead><tr><th>键名</th><th>标签</th><th>类型</th><th>默认</th><th></th></tr></thead><tbody>';
       d.config.forEach(function (f, i) {
         html += '<tr class="dz-cfg-row" data-row="' + i + '">' +
           '<td><input data-cfg="key" value="' + esc(f.key || '') + '"></td>' +
           '<td><input data-cfg="label" value="' + esc(f.label || '') + '"></td>' +
-          '<td><select data-cfg="type">' + ['text', 'password', 'number', 'bool', 'select'].map(function (t) {
-            return '<option value="' + t + '"' + ((f.type || 'text') === t ? ' selected' : '') + '>' + t + '</option>';
+          '<td><select data-cfg="type">' + [
+            { value: 'text', label: '文本' }, { value: 'password', label: '密码' },
+            { value: 'number', label: '数字' }, { value: 'bool', label: '开关' },
+            { value: 'select', label: '下拉' }
+          ].map(function (t) {
+            return '<option value="' + t.value + '"' + ((f.type || 'text') === t.value ? ' selected' : '') + '>' + t.label + '</option>';
           }).join('') + '</select></td>' +
           '<td><input data-cfg="default" value="' + esc(f.default || '') + '"></td>' +
           '<td><button class="rm" data-cfg-del="' + i + '" title="删除">×</button></td></tr>';
@@ -1269,17 +1287,23 @@
     var rows = [
       ['实例根', S.state.root],
       ['US 源码', S.state.us_root || '未找到'],
-      ['Go', S.state.go || (S.state.go_error ? '不可用' : '未检测')],
+      ['Go 工具链', goLabel(S.state.go)],
       ['插件池', S.state.plugins_root],
       ['控制台', S.state.admin],
       ['索引', (st.types || 0) + ' 类型 / ' + (st.fields || 0) + ' 字段 / ' + (st.funcs || 0) + ' 函数'],
-      ['契约包', (i.pkgs || []).join(', ') || '—']
+      ['契约包', (i.pkgs || []).join('、') || '—']
     ];
     if (i.err) rows.push(['索引错误', i.err]);
     if (S.state.boot_error) rows.push(['示例工作区', S.state.boot_error]);
     host.innerHTML = rows.map(function (r) {
       return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1] || '—') + '</dd>';
     }).join('');
+  }
+
+  function goLabel(s) {
+    if (!s) return S.state && S.state.go_error ? '不可用' : '未检测';
+    var m = /go(\d+\.\d+(?:\.\d+)?)/.exec(String(s));
+    return m ? 'Go ' + m[1] : String(s);
   }
 
   function renderProbeOps() {
@@ -1352,7 +1376,7 @@
   }
 
   function removeUnit(id) {
-    ask('删除插件 ' + id, [{ key: 'confirm', label: '输入插件 id 确认删除（目录会一起删掉）', placeholder: id }]).then(function (v) {
+    ask('删除插件 ' + id, [{ key: 'confirm', label: '输入插件标识确认删除（目录会一起删掉）', placeholder: id }]).then(function (v) {
       if (!v || v.confirm !== id) return;
       api('/units?ws=' + enc(S.ws) + '&unit=' + enc(id) + '&confirm=' + enc(id), { method: 'DELETE' })
         .then(function () {
@@ -1364,8 +1388,8 @@
   }
 
   function removeFile(path) {
-    ask('删除文件 ' + path, [{ key: 'ok', label: '输入 yes 确认', placeholder: 'yes' }]).then(function (v) {
-      if (!v || v.ok.trim().toLowerCase() !== 'yes') return;
+    ask('删除文件 ' + path, [{ key: 'ok', label: '输入文件名确认删除', placeholder: path.split('/').pop() }]).then(function (v) {
+      if (!v || v.ok.trim() !== path.split('/').pop()) return;
       post('/file', { ws: S.ws, unit: S.unit, op: 'delete', path: path })
         .then(function () {
           S.tabs = S.tabs.filter(function (t) { return t.path !== path; });
@@ -1406,12 +1430,12 @@
       var types = (S.state && S.state.types) || [];
       ask('新建插件', [
         { key: 'type', label: '类型', type: 'select', options: types.map(function (t) { return { value: t.id, label: t.label }; }) },
-        { key: 'kind', label: '形态（页面类型忽略）', type: 'select', options: [{ value: 'oneshot', label: '一次性（oneshot）' }, { value: 'service', label: '常驻（service）' }] },
-        { key: 'id', label: 'id（同时作为目录名）', placeholder: 'hello-world' },
+        { key: 'kind', label: '形态（页面类型忽略）', type: 'select', options: [{ value: 'oneshot', label: '一次性' }, { value: 'service', label: '常驻' }] },
+        { key: 'id', label: '标识（同时作为目录名）', placeholder: 'hello-world' },
         { key: 'name', label: '名称', placeholder: '你好世界' }
       ]).then(function (v) {
         if (!v) return;
-        if (!v.id.trim()) { say('插件 id 不能为空', true); return; }
+        if (!v.id.trim()) { say('插件标识不能为空', true); return; }
         post('/units', { ws: S.ws, type: v.type, kind: v.kind, id: v.id.trim(), name: v.name.trim() })
           .then(function () { S.unit = v.id.trim(); S.tabs = []; refresh(true); })
           .catch(function (e) { say(e.message, true); });
