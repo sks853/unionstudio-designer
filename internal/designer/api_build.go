@@ -10,7 +10,7 @@ import (
 
 	"unionstudio/platform/plugin"
 
-	"unionstudiodesigner/internal/buildx"
+	"unionstudio/platform/plugin/buildx"
 	"unionstudiodesigner/internal/scaffold"
 )
 

@@ -17,7 +17,7 @@ import (
 
 	"unionstudio/platform"
 
-	"unionstudiodesigner/internal/buildx"
+	"unionstudio/platform/plugin/buildx"
 	"unionstudiodesigner/internal/codeintel"
 	"unionstudiodesigner/internal/scaffold"
 	"unionstudiodesigner/internal/workspace"
