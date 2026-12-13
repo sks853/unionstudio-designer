@@ -1,7 +1,7 @@
 /*
  * Designer 页面脚本。
  *
- * 结构：状态（S）→ 渲染（工作区/单元/文件树/标签/清单/问题/构建/联调）→
+ * 结构：状态（S）→ 渲染（工作区/插件/文件树/标签/清单/问题/构建/联调）→
  * 编辑器（高亮、行号、补全、诊断）。没有框架，因为这一页需要的只有
  * "局部重绘"与"一个请求返回后重绘哪块"，用几十个函数就够，且不引入构建链。
  */
@@ -173,7 +173,7 @@
     foot.textContent = wsv ? wsv.path : '';
     foot.title = foot.textContent;
     if (!units.length) {
-      host.innerHTML = '<div class="dz-empty">' + (S.ws ? '还没有单元，点右上角 ＋ 新建' : '先新建一个工作区') + '</div>';
+      host.innerHTML = '<div class="dz-empty">' + (S.ws ? '还没有插件，点右上角的 ＋ 新建' : '先新建一个工作区') + '</div>';
       return;
     }
     host.innerHTML = units.map(function (u) {
@@ -183,7 +183,7 @@
       return '<div class="dz-unit' + (u.id === S.unit ? ' active' : '') + '" data-unit="' + esc(u.id) + '">' +
         '<div class="dz-unit-top"><span class="dz-unit-name">' + esc(u.label || u.id) + '</span>' +
         '<span class="dz-badge ' + kind + '">' + kindText + '</span>' + issues +
-        '<button class="dz-unit-del" data-del="' + esc(u.id) + '" title="删除单元">×</button></div>' +
+        '<button class="dz-unit-del" data-del="' + esc(u.id) + '" title="删除插件">×</button></div>' +
         '<div class="dz-unit-sub">' + esc(u.id) + (u.entry ? ' · ' + esc(u.entry) : '') + '</div>' +
         '</div>';
     }).join('');
@@ -233,7 +233,7 @@
 
   function renderTree() {
     var host = $('dz-tree');
-    if (!S.unit) { host.innerHTML = '<div class="dz-tree-empty">选择或新建一个单元</div>'; $('dz-tree-title').textContent = '文件'; return; }
+    if (!S.unit) { host.innerHTML = '<div class="dz-tree-empty">选择或新建一个插件</div>'; $('dz-tree-title').textContent = '文件'; return; }
     $('dz-tree-title').textContent = S.unitView ? (S.unitView.label || S.unit) : S.unit;
     var tree = buildTree(S.tree);
     var out = [];
@@ -672,7 +672,7 @@
       body: JSON.stringify({ ws: S.ws, unit: S.unit, path: t.path, content: ta.value, offset: offset })
     }).then(function (res) {
       if (!res || !res.items || !res.items.length) { closeCompletion(); return; }
-      S.completion = { items: res.items, index: 0, word: res.word || '', start: offset - (res.word || '').length, ctx: res.context || '' };
+      S.completion = { items: res.items, index: 0, ctx: res.context || '' };
       renderPopup(res.context, ta, offset);
     }).catch(function () { closeCompletion(); });
   }
@@ -727,17 +727,36 @@
     if (doc && it) doc.textContent = it.doc || it.detail || it.label;
   }
 
+  // wordStartAt 从光标往前吃掉一个标识符，返回它的起点。
+  // 补全候选可能是几十毫秒前按当时的正文算出来的，那时光标还在更靠前的位置；
+  // 直接用它带来的偏移替换，会把用户在这期间敲进去的字一起删掉。所以提交时
+  // 一律以当前光标为准重算替换范围。
+  function wordStartAt(v, pos) {
+    var i = pos;
+    while (i > 0) {
+      var ch = v.charAt(i - 1);
+      if (!/[0-9A-Za-z_\u00a0-\uffff]/.test(ch)) break;
+      i--;
+    }
+    return i;
+  }
+
   function commitCompletion() {
     var c = S.completion;
     if (!c) return;
     var it = c.items[c.index];
     if (!it) { closeCompletion(); return; }
+    // 字段名以服务端的 json 为准；早期写成了 Insert，取到 undefined 时
+    // 会把整个词替换成字符串 "undefined"。
+    var ins = typeof it.insert === 'string' ? it.insert : String(it.label || '');
     var ta = $('dz-ta');
-    var start = c.start, end = ta.selectionStart;
-    var before = ta.value.slice(0, start), after = ta.value.slice(end);
-    ta.value = before + it.Insert + after;
-    var caret = before.length + it.Insert.length;
-    ta.setSelectionRange(caret, caret);
+    if (ta.selectionStart !== ta.selectionEnd) { closeCompletion(); return; }
+    var caret = ta.selectionStart;
+    var start = wordStartAt(ta.value, caret);
+    var before = ta.value.slice(0, start), after = ta.value.slice(caret);
+    ta.value = before + ins + after;
+    var next = before.length + ins.length;
+    ta.setSelectionRange(next, next);
     closeCompletion();
     updateTabContent();
     renderHighlight();
@@ -745,7 +764,7 @@
     updatePos();
     ta.focus();
     scheduleDiagnose(700);
-    if (it.Insert.indexOf('\n') < 0) scheduleCompletion(false);
+    if (ins.indexOf('\n') < 0) scheduleCompletion(false);
   }
 
   function closeCompletion() {
@@ -916,7 +935,7 @@
   function renderManifest() {
     var host = $('dz-manifest');
     if (!S.unit || !S.draft) {
-      host.innerHTML = '<div class="dz-empty">选择单元后在这里编辑 plugin.json</div>';
+      host.innerHTML = '<div class="dz-empty">选择插件后在这里编辑 plugin.json</div>';
       return;
     }
     var d = S.draft;
@@ -1157,7 +1176,7 @@
   }
 
   function activeUnitOk() {
-    if (!S.unit) { say('先选择一个单元', true); return false; }
+    if (!S.unit) { say('先选择一个插件', true); return false; }
     return true;
   }
 
@@ -1333,7 +1352,7 @@
   }
 
   function removeUnit(id) {
-    ask('删除单元 ' + id, [{ key: 'confirm', label: '输入单元 id 确认删除（目录会一起删掉）', placeholder: id }]).then(function (v) {
+    ask('删除插件 ' + id, [{ key: 'confirm', label: '输入插件 id 确认删除（目录会一起删掉）', placeholder: id }]).then(function (v) {
       if (!v || v.confirm !== id) return;
       api('/units?ws=' + enc(S.ws) + '&unit=' + enc(id) + '&confirm=' + enc(id), { method: 'DELETE' })
         .then(function () {
@@ -1385,13 +1404,14 @@
     $('dz-unit-new').addEventListener('click', function () {
       if (!S.ws) { say('先新建一个工作区', true); return; }
       var types = (S.state && S.state.types) || [];
-      ask('新建单元', [
+      ask('新建插件', [
         { key: 'type', label: '类型', type: 'select', options: types.map(function (t) { return { value: t.id, label: t.label }; }) },
-        { key: 'kind', label: '形态', type: 'select', options: [{ value: 'oneshot', label: '一次性（oneshot）' }, { value: 'service', label: '常驻（service）' }] },
+        { key: 'kind', label: '形态（页面类型忽略）', type: 'select', options: [{ value: 'oneshot', label: '一次性（oneshot）' }, { value: 'service', label: '常驻（service）' }] },
         { key: 'id', label: 'id（同时作为目录名）', placeholder: 'hello-world' },
         { key: 'name', label: '名称', placeholder: '你好世界' }
       ]).then(function (v) {
-        if (!v || !v.id.trim()) return;
+        if (!v) return;
+        if (!v.id.trim()) { say('插件 id 不能为空', true); return; }
         post('/units', { ws: S.ws, type: v.type, kind: v.kind, id: v.id.trim(), name: v.name.trim() })
           .then(function () { S.unit = v.id.trim(); S.tabs = []; refresh(true); })
           .catch(function (e) { say(e.message, true); });
@@ -1399,7 +1419,7 @@
     });
 
     $('dz-file-new').addEventListener('click', function () {
-      if (!S.unit) { say('先选择单元', true); return; }
+      if (!S.unit) { say('先选择一个插件', true); return; }
       ask('新建文件', [{ key: 'path', label: '相对路径', placeholder: 'internal/util.go' }]).then(function (v) {
         if (!v || !v.path.trim()) return;
         post('/file', { ws: S.ws, unit: S.unit, op: 'new', path: v.path.trim() })
@@ -1429,29 +1449,50 @@
 
   // ---------- 壳子文案 ----------
   //
-  // US 的导航与副标题固定走 dict["nav.<id>"]，而产品页不能往平台字典里加键
-  // （那是内核的内嵌资源）。这里在壳子完成 i18n 之后把两处文字改回产品自己的
-  // 说法，避免界面上直接出现 nav.designer 这样的键名。
-  function patchShell() {
-    var nav = document.querySelector('nav a[data-page="designer"] [data-i18n]');
-    if (nav && nav.textContent.trim() !== '插件设计器') nav.textContent = '插件设计器';
-    var sub = document.querySelector('.ptitle [data-i18n^="page."]');
-    if (sub) sub.textContent = '工作区 · 补全 · 联调';
-    if (document.title.indexOf('插件设计器') < 0) document.title = '插件设计器 · ' + document.title;
+  // 壳子把导航与副标题写成 data-i18n="nav.<id>" / "page.<id>.sub"，再让前端用
+  // 平台字典填字；字典里没有产品的键，界面上就会直接显示 nav.designer 这样的
+  // 键名。产品的页面结构里没有加字典的口子，所以在壳子填完之后把这两处接管：
+  // 摘掉 data-i18n（填字脚本靠它选元素）并写自己的文案，再用 MutationObserver
+  // 兜住晚到的填充。
+  var SHELL_NAV = '插件设计器';
+  var SHELL_SUB = '工作区 · 补全 · 联调';
+
+  function fixShell() {
+    var link = document.querySelector('#nav a[data-page="designer"]');
+    if (link) {
+      var span = link.querySelector('[data-i18n]');
+      if (span) {
+        span.removeAttribute('data-i18n');
+        if (span.textContent !== SHELL_NAV) span.textContent = SHELL_NAV;
+      }
+    }
+    var sub = document.querySelector('.ptitle [data-i18n^="page.designer"]');
+    if (sub) {
+      sub.removeAttribute('data-i18n');
+      if (sub.textContent !== SHELL_SUB) sub.textContent = SHELL_SUB;
+    }
+    if (document.title.indexOf(SHELL_NAV) !== 0) document.title = SHELL_NAV + ' · UnionStudio';
   }
 
-  function scheduleShellPatch() {
-    patchShell();
-    window.addEventListener('load', patchShell);
-    setTimeout(patchShell, 120);
-    setTimeout(patchShell, 600);
+  function watchShell() {
+    fixShell();
+    var nav = document.getElementById('nav');
+    if (nav && window.MutationObserver) {
+      var mo = new MutationObserver(fixShell);
+      mo.observe(nav, { childList: true, subtree: true, characterData: true });
+      // 壳子只在首屏填一次字，几秒后就不必再看了。
+      setTimeout(function () { mo.disconnect(); fixShell(); }, 5000);
+    }
+    window.addEventListener('load', fixShell);
+    setTimeout(fixShell, 120);
+    setTimeout(fixShell, 600);
   }
 
   // ---------- 启动 ----------
 
   bindUI();
   bindEditor();
-  scheduleShellPatch();
+  watchShell();
   refresh(false).then(function () {
     renderProbeOps();
     if (S.state && S.state.boot_error) say('示例工作区创建失败: ' + S.state.boot_error, true);

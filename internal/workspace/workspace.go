@@ -85,17 +85,17 @@ func (w *Workspace) UnitDir(u *Unit) (string, error) {
 // AddUnit 登记一个单元。目录必须已经在工作区里，且相对路径不能越界。
 func (w *Workspace) AddUnit(u Unit) error {
 	if strings.TrimSpace(u.ID) == "" {
-		return fmt.Errorf("单元 id 不能为空")
+		return fmt.Errorf("插件 id 不能为空")
 	}
 	if _, exists := w.Unit(u.ID); exists {
-		return fmt.Errorf("单元 %s 已存在", u.ID)
+		return fmt.Errorf("插件 %s 已存在", u.ID)
 	}
 	dir, err := w.UnitDir(&u)
 	if err != nil {
 		return err
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return fmt.Errorf("单元目录不存在: %s", dir)
+		return fmt.Errorf("插件目录不存在: %s", dir)
 	}
 	if u.CreatedAt == "" {
 		u.CreatedAt = Now()
@@ -117,7 +117,7 @@ func (w *Workspace) RemoveUnit(id string) error {
 		out = append(out, u)
 	}
 	if !found {
-		return fmt.Errorf("单元 %s 不存在", id)
+		return fmt.Errorf("插件 %s 不存在", id)
 	}
 	w.Units = out
 	return w.Save()

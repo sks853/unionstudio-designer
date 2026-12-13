@@ -106,6 +106,41 @@ func TestCompleteSnippet(t *testing.T) {
 	}
 }
 
+func TestCompleteKeywordAndLocal(t *testing.T) {
+	idx := newIndex(t)
+	// 语法不完整是编辑时的常态：少一个右花括号，解析器仍要给得出候选。
+	src := "package main\n\nfunc f() {\n\treq := 1\n\t_ = re"
+	res := idx.Complete(src, len(src))
+	var kw, local bool
+	for _, it := range res.Items {
+		switch it.Label {
+		case "return":
+			kw = true
+		case "req":
+			local = true
+		}
+	}
+	if !kw {
+		t.Fatalf("关键字候选缺失: %+v", res.Items)
+	}
+	if !local {
+		t.Fatalf("本函数内声明的变量应可补全: %+v", res.Items)
+	}
+
+	// 只有前缀、没有完整词时也要有候选，否则界面上的补全就像没反应。
+	src2 := "package main\n\nfunc f() {\n\tsel"
+	res2 := idx.Complete(src2, len(src2))
+	var hasSelect bool
+	for _, it := range res2.Items {
+		if it.Label == "select" {
+			hasSelect = true
+		}
+	}
+	if !hasSelect {
+		t.Fatalf("sel 应补出 select: %+v", res2.Items)
+	}
+}
+
 func TestDiagnoseUnknownField(t *testing.T) {
 	idx := newIndex(t)
 	src := `package main

@@ -175,7 +175,7 @@ func (m *Module) handleWorkspaceRemove(w http.ResponseWriter, r *http.Request) {
 
 var reUnitID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
 
-// handleUnitCreate 按类型与形态生成一个单元。
+// handleUnitCreate 按类型与形态生成一个插件工程。
 func (m *Module) handleUnitCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		WS   string `json:"ws"`
@@ -199,7 +199,7 @@ func (m *Module) handleUnitCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, exists := ws.Unit(req.ID); exists {
-		fail(w, http.StatusConflict, "exists", "单元 "+req.ID+" 已存在")
+		fail(w, http.StatusConflict, "exists", "插件 "+req.ID+" 已存在")
 		return
 	}
 	dir := filepath.Join(ws.Root(), "units", req.ID)
@@ -235,7 +235,7 @@ func (m *Module) handleUnitCreate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	default:
-		fail(w, http.StatusBadRequest, "bad_params", "未知单元类型: "+req.Type)
+		fail(w, http.StatusBadRequest, "bad_params", "未知插件类型: "+req.Type)
 		return
 	}
 	if err := scaffold.Create(dir, spec); err != nil {
@@ -264,7 +264,7 @@ func (m *Module) handleUnitCreate(w http.ResponseWriter, r *http.Request) {
 func (m *Module) handleUnitDelete(w http.ResponseWriter, r *http.Request) {
 	wsID, unitID := query(r, "ws"), query(r, "unit")
 	if query(r, "confirm") != unitID || unitID == "" {
-		fail(w, http.StatusBadRequest, "need_confirm", "删除单元需要 confirm 参数等于单元 id")
+		fail(w, http.StatusBadRequest, "need_confirm", "删除插件需要 confirm 参数等于插件 id")
 		return
 	}
 	ws, u, dir, err := m.target(wsID, unitID)

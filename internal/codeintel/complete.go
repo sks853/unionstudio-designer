@@ -189,17 +189,34 @@ var commonNames = map[string]string{
 	"f":        "plugin.Field",
 }
 
+// goWords 是 Go 关键字与内建标识符的全集。
+// 只挑一部分列出来会有一个很难查的后果：输入几个字母后没有任何候选，
+// 界面上看起来就是「补全根本没反应」。
+var goWords = []string{
+	"break", "case", "chan", "const", "continue", "default", "defer", "else",
+	"fallthrough", "for", "func", "go", "goto", "if", "import", "interface",
+	"map", "package", "range", "return", "select", "struct", "switch", "type", "var",
+}
+
+var builtinWords = []string{
+	"any", "append", "bool", "byte", "cap", "close", "comparable", "complex",
+	"complex64", "complex128", "copy", "delete", "error", "false", "float32",
+	"float64", "imag", "int", "int8", "int16", "int32", "int64", "iota", "len",
+	"make", "new", "nil", "panic", "print", "println", "real", "recover", "rune",
+	"string", "true", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+}
+
 func (idx *Index) bareItems(src string, offset int, word string) []Item {
 	var out []Item
-	for _, kw := range []string{
-		"func", "var", "const", "type", "struct", "interface", "return", "if", "else",
-		"for", "range", "switch", "case", "default", "go", "defer", "map", "chan",
-		"string", "int", "int64", "bool", "error", "nil", "true", "false",
-	} {
-		if prefixOK(kw, word) {
-			out = append(out, Item{Label: kw, Kind: "keyword", Insert: kw})
+	add := func(words []string, kind, detail string) {
+		for _, w := range words {
+			if prefixOK(w, word) {
+				out = append(out, Item{Label: w, Kind: kind, Detail: detail, Insert: w})
+			}
 		}
 	}
+	add(goWords, "keyword", "关键字")
+	add(builtinWords, "keyword", "内建")
 	out = append(out, declaredNames(src, offset, word)...)
 
 	for _, sn := range snippets {
@@ -213,10 +230,14 @@ func (idx *Index) bareItems(src string, offset int, word string) []Item {
 
 // declaredNames 收集当前文件里的顶层声明与所在函数的参数名，让补全能补到
 // 用户自己刚写下的东西——这是"补全"最常被用到的部分，比补 SDK 更频繁。
+//
+// 编辑中的代码几乎总是「语法不完整」的（少个右括号、正在敲一半的字符串），
+// 但 Go 的解析器会带着错误返回一棵部分 AST；只要拿到这棵树就够用，不能因为
+// 有语法错误就整个放弃——否则补全在最需要的时候正好失效。
 func declaredNames(src string, offset int, word string) []Item {
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "edit.go", src, parser.SkipObjectResolution)
-	if err != nil || f == nil {
+	f, _ := parser.ParseFile(fset, "edit.go", src, parser.SkipObjectResolution|parser.AllErrors)
+	if f == nil {
 		return nil
 	}
 	seen := map[string]bool{}
@@ -269,6 +290,45 @@ func declaredNames(src string, offset int, word string) []Item {
 				}
 			}
 		}
+		// 函数体里在光标之前出现过的局部变量：用户自己刚写下的名字，
+		// 比补 SDK 更常被用到。
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if n == nil || fset.Position(n.End()).Offset > offset {
+				return true // 还没写到的代码不能剪枝，继续往下找光标之前的部分
+			}
+			switch s := n.(type) {
+			case *ast.AssignStmt:
+				if s.Tok != token.DEFINE {
+					return true
+				}
+				for i, lhs := range s.Lhs {
+					id, ok := lhs.(*ast.Ident)
+					if !ok {
+						continue
+					}
+					detail := ""
+					if i < len(s.Rhs) {
+						detail = "本函数内声明"
+					}
+					add(id.Name, "var", detail)
+				}
+			case *ast.GenDecl:
+				for _, spec := range s.Specs {
+					if vs, ok := spec.(*ast.ValueSpec); ok {
+						for _, n := range vs.Names {
+							add(n.Name, "var", "本函数内声明")
+						}
+					}
+				}
+			case *ast.RangeStmt:
+				for _, e := range []ast.Expr{s.Key, s.Value} {
+					if id, ok := e.(*ast.Ident); ok {
+						add(id.Name, "var", "range 变量")
+					}
+				}
+			}
+			return true
+		})
 	}
 	return out
 }

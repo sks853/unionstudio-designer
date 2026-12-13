@@ -32,7 +32,6 @@ var (
 // defaultConfig 是首次启动时写下的实例配置。共享根固定在工作区内的 shared/，
 // 不落到用户主目录——开发工具不该在工程目录之外留下任何东西。
 const defaultConfig = `{
-  "listen": "127.0.0.1:8501",
   "admin_listen": "127.0.0.1:8500",
   "shared_dir": "shared",
   "log": { "enabled": false, "dir": "logs", "max_size_mb": 20, "keep_days": 7 },
@@ -45,9 +44,7 @@ const defaultConfig = `{
 func main() {
 	var (
 		configPath = flag.String("config", "", "配置文件路径，留空则用 <exe 目录>/../run/config.json")
-		listen     = flag.String("listen", "", "对外服务监听地址，留空用配置里的值")
 		usRoot     = flag.String("us", "", "US 源码根目录，留空自动查找")
-		admin      = flag.String("admin", "", "本实例控制台地址，留空用配置里的值")
 		open       = flag.Bool("open", false, "启动后打开浏览器")
 		showVer    = flag.Bool("version", false, "打印版本并退出")
 	)
@@ -65,9 +62,6 @@ func main() {
 	adminAddr, err := ensureConfig(cfgPath)
 	if err != nil {
 		fatal(err)
-	}
-	if strings.TrimSpace(*admin) != "" {
-		adminAddr = *admin
 	}
 	root := filepath.Dir(cfgPath)
 
@@ -95,14 +89,13 @@ func main() {
 	}
 
 	err = platform.Run(platform.Options{
-		Name:           "UnionStudio Designer",
-		Version:        version,
-		Commit:         commit,
-		BuildTime:      buildTime,
-		ConfigPath:     cfgPath,
-		ListenOverride: *listen,
+		Name:       "UnionStudio Designer",
+		Version:    version,
+		Commit:     commit,
+		BuildTime:  buildTime,
+		ConfigPath: cfgPath,
 		Pages: []platform.Page{{
-			ID: "designer", Label: "插件设计器", Order: 20,
+			ID: "designer", Label: "插件设计器", Icon: "✎", Order: 20,
 			Template: "page.html", FS: ui.FS,
 		}},
 		Modules: []platform.Module{mod},

@@ -38,7 +38,7 @@ func (m *Module) handleProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	mf := st.Manifest
 	if mf.Entry == "" {
-		fail(w, http.StatusBadRequest, "no_entry", "纯页面单元没有进程可联调")
+		fail(w, http.StatusBadRequest, "no_entry", "纯页面插件没有进程可联调")
 		return
 	}
 	exe := filepath.Join(dir, filepath.FromSlash(mf.Entry))

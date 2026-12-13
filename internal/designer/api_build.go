@@ -35,7 +35,7 @@ func (m *Module) handleBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st.Manifest.Entry == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": "纯页面单元没有入口程序，无需构建", "ms": 0})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": "纯页面插件没有入口程序，无需构建", "ms": 0})
 		return
 	}
 	// 每次构建前修一次 go.mod：单元可能被复制过，replace 的相对路径要重算。

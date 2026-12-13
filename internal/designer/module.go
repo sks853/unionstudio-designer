@@ -145,14 +145,14 @@ func (m *Module) target(wsID, unitID string) (*workspace.Workspace, *workspace.U
 	}
 	u, ok := w.Unit(unitID)
 	if !ok {
-		return nil, nil, "", fmt.Errorf("单元 %s 不存在", unitID)
+		return nil, nil, "", fmt.Errorf("插件 %s 不存在", unitID)
 	}
 	dir, err := w.UnitDir(u)
 	if err != nil {
 		return nil, nil, "", err
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return nil, nil, "", fmt.Errorf("单元目录不见了: %s", u.Dir)
+		return nil, nil, "", fmt.Errorf("插件目录不见了: %s", u.Dir)
 	}
 	return w, u, dir, nil
 }
@@ -217,7 +217,7 @@ func (m *Module) goVersion(ctx context.Context) (string, string) {
 	return v, e
 }
 
-// unitType 是「新建单元」对话框的数据源：加一种开发对象只需要在这里加一项
+// unitType 是「新建插件」对话框的数据源：加一种开发对象只需要在这里加一项
 // 并在 scaffold 里给模板，页面不需要改结构。
 type unitType struct {
 	ID    string   `json:"id"`
