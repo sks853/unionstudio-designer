@@ -13,7 +13,13 @@ pwsh -File scripts\run.ps1          # 前台运行，实例根 run\
 
 打开 <http://127.0.0.1:8500/p/designer>。首次启动会在 `run\workspaces\` 下建一个示例工作区与 `hello-probe` 单元；`run\config.json` 由程序首次运行时写入，共享目录固定为 `run\shared`，不会写用户主目录。
 
-`scripts\run.ps1 -Open` 可以直接拉起浏览器；`-Admin` / `-Listen` 改端口。
+监听地址在 `run\config.json` 的 `admin_listen`（控制台）与 `listen`（对外服务）里；要让同网段的机器访问，把两处都改成这台机器的内网地址即可，例如：
+
+```json
+{ "admin_listen": "192.168.1.10:8500", "listen": "192.168.1.10:8501" }
+```
+
+`scripts\run.ps1` 不传参就沿用配置（传 `-Admin` / `-Listen` 才覆盖，`-Open` 自动开浏览器）。注意管理接口没有鉴权，绑到非回环地址只在可信网络里这么做。
 
 ## 目录
 
