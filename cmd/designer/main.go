@@ -96,6 +96,9 @@ func main() {
 		Commit:     commit,
 		BuildTime:  buildTime,
 		ConfigPath: cfgPath,
+		// 设计器界面只有中文一套文案，就钉死中文：否则浏览器发英文
+		// Accept-Language 时，平台壳子会变英文、正文还是中文。
+		Lang: "zh",
 		// 页面文案走平台字典：内核先合并这份词典再渲染，
 		// 导航、副标题、浏览器标题都从同一处取字，产品侧不再改壳子 DOM。
 		Dict: map[string]map[string]string{
