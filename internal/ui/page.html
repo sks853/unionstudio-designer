@@ -73,6 +73,7 @@
         <button type="button" data-p="run">运行</button>
         <button type="button" data-p="debug">调试</button>
         <button type="button" data-p="probe">调用</button>
+        <button type="button" data-p="caps">能力</button>
         <span class="dz-grow"></span>
         <button type="button" class="dz-fold" id="dz-side-fold" title="收起右侧面板" aria-expanded="true">›</button>
       </div>
@@ -155,6 +156,11 @@
           </div>
           <div class="dz-probe-sum" id="dz-probe-sum"></div>
           <div class="dz-trace" id="dz-trace"></div>
+        </div>
+
+        <div class="dz-panel" data-panel="caps" hidden>
+          <div class="dz-caps-hint">插件通过宿主向平台要能力和通道；这一列是当前这一版真正注册了的方法，打开就是最新的，不靠文档同步。</div>
+          <div class="dz-caps" id="dz-caps"></div>
         </div>
       </div>
     </aside>

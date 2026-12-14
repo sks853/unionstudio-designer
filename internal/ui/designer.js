@@ -2063,6 +2063,38 @@
     box.value = OP_EXAMPLE[op] || '{}';
   }
 
+  // ---------- 平台能力 ----------
+
+// renderCaps 每次打开都重新问平台：能力表是"这一版能给什么"，
+  // 不能拿一份写死的清单糊弄插件作者。
+  function renderCaps() {
+    var box = $('dz-caps');
+    if (!box) return;
+    box.innerHTML = '<div class="dz-caps-empty">正在读取平台能力…</div>';
+    fetch('/api/capabilities', { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        var methods = (data && data.methods) || [];
+        if (!methods.length) {
+          box.innerHTML = '<div class="dz-caps-empty">这一版没有注册任何宿主方法。</div>';
+          return;
+        }
+        var head = '<div class="dz-caps-head">协议版本 ' + esc(data.protocol || 1) +
+          ' · 共 ' + methods.length + ' 项 · 用到哪个调哪个，名下没有的方法一律回「不支持」</div>';
+        var rows = methods.map(function (m) {
+          return '<div class="dz-cap">' +
+            '<div class="dz-cap-top"><code>' + esc(m.name) + '</code><b>' + esc(m.title) + '</b></div>' +
+            '<div class="dz-cap-sum">' + esc(m.summary) + '</div>' +
+            '<div class="dz-cap-params">参数：<code>' + esc(m.params || '无') + '</code></div>' +
+          '</div>';
+        }).join('');
+        box.innerHTML = head + rows;
+      })
+      .catch(function (e) {
+        box.innerHTML = '<div class="dz-caps-empty">读取失败：' + esc(e.message) + '</div>';
+      });
+  }
+
   // ---------- 面板切换 ----------
 
   function showPanel(name) {
@@ -2239,6 +2271,7 @@
         showPanel(b.dataset.p);
         if (b.dataset.p === 'manifest') renderManifest();
         if (b.dataset.p === 'probe') renderProbeOps();
+        if (b.dataset.p === 'caps') renderCaps();
         if (b.dataset.p === 'run') refreshRun();
         if (b.dataset.p === 'debug') refreshDebug();
       });

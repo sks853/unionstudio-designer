@@ -237,6 +237,19 @@
 .dz-run-locs button:hover { color: var(--txt); border-color: var(--line); background: var(--panel2); }
 .dz-run-log { max-height: 30vh; }
 
+/* 平台能力：一条方法一张卡，左边的等宽字是协议里要写的名字。 */
+.dz-caps-hint { font-size: 10.5px; line-height: 1.6; color: var(--dim2); margin-bottom: 10px; }
+.dz-caps { display: flex; flex-direction: column; gap: 8px; }
+.dz-caps-head { font-size: 10.5px; color: var(--dim2); }
+.dz-caps-empty { font-size: 11px; color: var(--dim2); padding: 8px 0; }
+.dz-cap { border: 1px solid var(--line); border-radius: 7px; padding: 8px 9px; background: var(--panel2); }
+.dz-cap-top { display: flex; align-items: baseline; gap: 8px; }
+.dz-cap-top code { font-family: var(--mono); font-size: 10.5px; color: var(--accent, #4c8dff); }
+.dz-cap-top b { font-size: 11.5px; font-weight: 600; color: var(--txt); }
+.dz-cap-sum { font-size: 10.5px; line-height: 1.6; color: var(--dim); margin-top: 3px; }
+.dz-cap-params { font-size: 10px; color: var(--dim2); margin-top: 3px; }
+.dz-cap-params code { font-family: var(--mono); }
+
 .dz-form { display: flex; flex-direction: column; gap: 9px; }
 .dz-field { display: flex; flex-direction: column; gap: 4px; }
 .dz-field > label { margin: 0; font-size: 10.5px; color: var(--dim); }
