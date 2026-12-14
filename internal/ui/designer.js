@@ -110,17 +110,31 @@
 
   // ---------- 状态与选择 ----------
 
+  // booted 为假表示页面刚载入：不自动接管上次的工作区，先停在开始页。
+  var booted = false;
+
   function refresh(keep) {
     return api('/state').then(function (st) {
       S.state = st;
-      renderBar();
       renderEnvPanel();
 
       var wsList = st.workspaces || [];
       var wsOk = keep && wsList.some(function (w) { return w.id === S.ws; });
-      S.ws = wsOk ? S.ws : (st.active || (wsList[0] && wsList[0].id) || '');
+      S.ws = wsOk ? S.ws : (booted ? (st.active || '') : '');
+      booted = true;
 
       var wsv = wsList.filter(function (w) { return w.id === S.ws; })[0] || null;
+      if (!wsv) {
+        S.ws = '';
+        S.unit = ''; S.unitView = null; S.tree = []; S.tabs = []; S.active = '';
+        S.manifest = null; S.draft = null;
+        renderStart();
+        showStart(true);
+        renderBar();
+        return;
+      }
+      showStart(false);
+      renderBar();
       var units = wsv ? (wsv.units || []) : [];
       var uOk = keep && units.some(function (u) { return u.id === S.unit; });
       var nextUnit = uOk ? S.unit : ((units[0] && units[0].id) || '');
@@ -173,9 +187,14 @@
   function renderBar() {
     var sel = $('dz-ws');
     var list = (S.state && S.state.workspaces) || [];
-    sel.innerHTML = list.map(function (w) {
+    var opts = list.map(function (w) {
       return '<option value="' + esc(w.id) + '"' + (w.id === S.ws ? ' selected' : '') + '>' + esc(w.name) + '</option>';
-    }).join('') || '<option value="">（无工作区）</option>';
+    }).join('');
+    if (!opts) opts = '<option value="">（未打开工作区）</option>';
+    else if (!S.ws) opts = '<option value="" selected>（未打开工作区）</option>' + opts;
+    sel.innerHTML = opts;
+    sel.disabled = !list.length;
+    $('dz-ws-close').disabled = !S.ws;
     var env = [];
     if (S.state) {
       env.push('US ' + (S.state.us_root || '未找到'));
@@ -186,6 +205,83 @@
     $('dz-env').title = env.join('\n');
     $('dz-ws-meta').textContent = '';
     $('dz-ws-meta').title = '';
+  }
+
+  // 开始页：未打开工作区时代替四栏工作台。
+  function showStart(on) {
+    $('dz-start').hidden = !on;
+    $('dz-grid').hidden = on;
+    $('dz-ws-new').hidden = on;
+    $('dz-ws-open').hidden = on;
+  }
+
+  function renderStart() {
+    var host = $('dz-start-list');
+    var list = (S.state && S.state.workspaces) || [];
+    if (!list.length) {
+      host.innerHTML = '<div class="dz-start-empty">还没有工作区。先新建一个，或打开已有的目录。</div>';
+      return;
+    }
+    host.innerHTML = list.map(function (w) {
+      var n = (w.units || []).length;
+      return '<div class="dz-start-row" data-id="' + esc(w.id) + '" role="button" tabindex="0" title="打开 ' + esc(w.path) + '">' +
+        '<span class="dz-start-name">' + esc(w.name || w.id) + '</span>' +
+        '<span class="dz-start-path">' + esc(w.path) + '</span>' +
+        '<span class="dz-start-count">' + n + ' 个插件</span>' +
+        (w.exists ? '' : '<span class="dz-start-bad">目录已不在</span>') +
+        '<button type="button" class="mini ghost dz-start-del" data-del="' + esc(w.id) + '" title="仅从列表移除，不删除磁盘目录">移除</button>' +
+        '</div>';
+    }).join('');
+    Array.prototype.forEach.call(host.querySelectorAll('.dz-start-row'), function (row) {
+      row.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-del]')) return;
+        openWorkspace(row.getAttribute('data-id'));
+      });
+      row.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openWorkspace(row.getAttribute('data-id')); }
+      });
+    });
+    Array.prototype.forEach.call(host.querySelectorAll('[data-del]'), function (btn) {
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        post('/workspaces/remove', { id: btn.getAttribute('data-del') })
+          .then(function () { return refresh(false); })
+          .catch(function (e) { say(e.message, true); });
+      });
+    });
+  }
+
+  function openWorkspace(id) {
+    if (!id) return;
+    post('/workspaces/active', { id: id }).then(function () {
+      S.ws = id; S.unit = ''; S.tabs = []; S.active = '';
+      showStart(false);
+      return refresh(true);
+    }).catch(function (e) { say(e.message, true); });
+  }
+
+  function newWorkspace() {
+    ask('新建工作区', [{ key: 'name', label: '名称', placeholder: '例如：我的插件工坊' }]).then(function (v) {
+      if (!v || !v.name.trim()) return;
+      post('/workspaces', { name: v.name.trim() }).then(function () { refresh(false); })
+        .catch(function (e) { say(e.message, true); });
+    });
+  }
+
+  function openWorkspaceDir() {
+    ask('打开已有工作区', [{ key: 'path', label: '目录路径（相对 run/workspaces 或绝对路径）', placeholder: 'D:\\dev\\my-workspace' }]).then(function (v) {
+      if (!v || !v.path.trim()) return;
+      post('/workspaces/open', { path: v.path.trim() }).then(function () { refresh(false); })
+        .catch(function (e) { say(e.message, true); });
+    });
+  }
+
+  function closeWorkspace() {
+    if (!S.ws) return;
+    post('/workspaces/active', { id: '' }).then(function () {
+      S.ws = ''; S.unit = ''; S.tabs = []; S.active = '';
+      return refresh(false);
+    }).catch(function (e) { say(e.message, true); });
   }
 
   function renderUnits(units) {
@@ -1451,25 +1547,16 @@
 
   function bindUI() {
     $('dz-ws').addEventListener('change', function (ev) {
-      S.ws = ev.target.value;
-      S.unit = ''; S.tabs = []; S.active = '';
-      post('/workspaces/active', { id: S.ws }).then(function () { refresh(true); }).catch(function (e) { say(e.message, true); });
+      var id = ev.target.value;
+      if (!id) { closeWorkspace(); return; }
+      openWorkspace(id);
     });
 
-    $('dz-ws-new').addEventListener('click', function () {
-      ask('新建工作区', [{ key: 'name', label: '名称', placeholder: '例如：我的插件工坊' }]).then(function (v) {
-        if (!v || !v.name.trim()) return;
-        post('/workspaces', { name: v.name.trim() }).then(function () { refresh(false); });
-      });
-    });
-
-    $('dz-ws-open').addEventListener('click', function () {
-      ask('打开已有工作区', [{ key: 'path', label: '目录路径（相对 run/workspaces 或绝对路径）', placeholder: 'D:\\dev\\my-workspace' }]).then(function (v) {
-        if (!v || !v.path.trim()) return;
-        post('/workspaces/open', { path: v.path.trim() }).then(function () { refresh(false); })
-          .catch(function (e) { say(e.message, true); });
-      });
-    });
+    $('dz-ws-new').addEventListener('click', newWorkspace);
+    $('dz-ws-open').addEventListener('click', openWorkspaceDir);
+    $('dz-ws-close').addEventListener('click', closeWorkspace);
+    $('dz-start-new').addEventListener('click', newWorkspace);
+    $('dz-start-open').addEventListener('click', openWorkspaceDir);
 
     $('dz-unit-new').addEventListener('click', function () {
       if (!S.ws) { say('先新建一个工作区', true); return; }

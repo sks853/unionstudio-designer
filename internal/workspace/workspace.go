@@ -256,10 +256,14 @@ func (s *Store) Active() string {
 	return s.st.Active
 }
 
-// SetActive 切换当前工作区。
+// SetActive 切换当前工作区；id 为空表示关闭当前工作区，回到开始页。
 func (s *Store) SetActive(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if id == "" {
+		s.st.Active = ""
+		return s.saveLocked()
+	}
 	for _, r := range s.st.Workspaces {
 		if r.ID == id {
 			s.st.Active = id
