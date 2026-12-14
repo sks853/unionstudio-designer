@@ -147,7 +147,7 @@ func (idx *Index) Diagnose(src, path string, mf *plugin.Manifest) []Issue {
 // 入口文件是设计器生成的（sdk.Run / sdk.RunService），不该按业务代码要求它。
 generatedEntry := strings.Contains(src, "sdk.Run(") || strings.Contains(src, "sdk.RunService(")
 if mf != nil && mf.Entry != "" && !generatedEntry && !strings.Contains(src, `"describe"`) && !strings.Contains(src, "Describe()") {
-		add("info", "没有处理 describe 操作", "平台靠 describe 取展示名与能力清单，缺失时列表里只剩目录名", 1, 1)
+		add("info", "没有应答「说明」请求", "平台靠「说明」取展示名与能力清单，缺失时列表里只剩目录名", 1, 1)
 	}
 
 	return dedupe(out)
@@ -339,7 +339,7 @@ func (idx *Index) CheckUnit(unitDir string) ManifestState {
 			}
 			st.Issues = append(st.Issues, Issue{Level: "warn", Source: "manifest", Path: plugin.ManifestFile, Line: 1, Col: 1,
 				Message: fmt.Sprintf("代码实现了 op %q，但清单没有声明同名能力", op),
-				Hint:    "平台按能力清单放行除 describe 之外的操作，缺声明会导致调用被拒"})
+				Hint:    "平台按能力清单放行「说明」以外的操作，缺声明会导致调用被拒"})
 		}
 		if mf.Kind == plugin.KindService && mf.Service != nil {
 			for _, p := range mf.Service.Ports {

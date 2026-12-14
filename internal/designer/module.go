@@ -206,8 +206,8 @@ func (m *Module) bootstrap() error {
 	dir := w.Root()
 	spec := scaffold.Spec{
 		ID: id, Name: "探针示例", Version: "0.1.0",
-		Description: "示例一次性插件：describe 报出名称与能力，echo 原样回传参数。",
-		Kind:        scaffold.KindOneshot, Capabilities: []string{"echo"}, USRoot: m.opts.USRoot,
+		Description: "示例一次性插件：平台内置的「说明」报出名称与能力，另有「回显」「报时」「求和」三个操作。",
+		Kind:        scaffold.KindOneshot, Capabilities: []string{"回显", "报时", "求和"}, USRoot: m.opts.USRoot,
 	}
 	if err := scaffold.Create(dir, spec); err != nil {
 		return err

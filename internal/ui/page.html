@@ -138,17 +138,17 @@
         </div>
 
         <div class="dz-panel" data-panel="probe" hidden>
-          <div class="dz-probe-hint">模拟平台给插件发一帧请求，看握手、响应与退出码；不需要安装到平台。</div>
+          <div class="dz-probe-hint">模拟平台给插件发一条请求，看握手、响应与退出码；不需要安装到平台。「说明」是平台内置请求，用来读插件名称与能力；其余是插件自己声明的操作。</div>
           <div class="dz-form">
             <div class="dz-field">
-              <label for="dz-op">操作（op）</label>
+              <label for="dz-op">操作</label>
               <select id="dz-op"></select>
             </div>
             <div class="dz-field">
               <label for="dz-args">参数（JSON，原样作为 data 传给插件）</label>
               <textarea id="dz-args" rows="3" placeholder='{"hello":"world"}'></textarea>
             </div>
-            <label class="chk"><input type="checkbox" id="dz-badcookie"><span>非法 cookie（验证拒绝路径）</span></label>
+            <label class="chk"><input type="checkbox" id="dz-badcookie"><span>错误握手凭证（验证拒绝路径）</span></label>
             <div class="dz-actions">
               <button type="button" class="mini primary" id="dz-probe-run">发送一帧</button>
             </div>

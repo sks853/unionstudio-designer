@@ -168,7 +168,7 @@ func TestNormalizeDefaults(t *testing.T) {
 	if s.PortName != "http" || s.MountPath != "/plugin/x" {
 		t.Fatalf("端口/挂载默认值不对: %+v", s)
 	}
-	if len(s.Capabilities) != 1 || s.Capabilities[0] != "echo" {
+	if got := strings.Join(s.Capabilities, ","); got != "回显,报时,求和" {
 		t.Fatalf("缺省能力不对: %+v", s.Capabilities)
 	}
 }

@@ -33,6 +33,9 @@ const pluginTmpl = `// {{.Name}}：US 一次性插件。
 package main
 
 import (
+	"encoding/json"
+	"time"
+
 	"unionstudio/platform/plugin"
 	"unionstudio/platform/plugin/sdk"
 )
@@ -40,7 +43,7 @@ import (
 // impl 是插件的全部实现。
 type impl struct{}
 
-// Describe 回答 describe：平台据此拿到展示名与能力清单。
+// Describe 回答平台内置的「说明」请求：平台据此拿到展示名与能力清单。
 func (im *impl) Describe() plugin.Response {
 	return plugin.Response{
 		OK:           true,
@@ -51,12 +54,22 @@ func (im *impl) Describe() plugin.Response {
 }
 
 // Handle 是响应回调：平台每来一条请求调一次，返回值即响应。
-// 能力清单要和这里的分支一致，平台按能力清单放行 describe 以外的操作。
+// 能力清单要和这里的分支一致，平台按能力清单放行「说明」以外的操作。
 func (im *impl) Handle(req plugin.Request, host *sdk.Host) plugin.Response {
 	switch req.Op {
-	case "echo":
-		// 参数原样回传：最简单的一次联调，确认帧通路是通的。
+	case "回显":
+		// 参数原样回传：最简单的一次调用，确认帧通路是通的。
 		return plugin.Response{OK: true, Data: req.Args}
+	case "报时":
+		raw, _ := json.Marshal(map[string]string{"时间": time.Now().Format("2006-01-02 15:04:05")})
+		return plugin.Response{OK: true, Data: raw}
+	case "求和":
+		var in map[string]int
+		if err := json.Unmarshal(req.Args, &in); err != nil {
+			return plugin.Response{OK: false, Error: "参数要是 {\"a\":1,\"b\":2} 这样的 JSON"}
+		}
+		raw, _ := json.Marshal(map[string]int{"和": in["a"] + in["b"]})
+		return plugin.Response{OK: true, Data: raw}
 	}
 	return plugin.Response{OK: false, Error: "不支持的操作: " + req.Op}
 }
@@ -71,6 +84,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -88,7 +102,7 @@ type impl struct {
 	conns int64
 }
 
-// Describe 回答 describe：平台据此拿到展示名与能力清单。
+// Describe 回答平台内置的「说明」请求：平台据此拿到展示名与能力清单。
 func (im *impl) Describe() plugin.Response {
 	return plugin.Response{
 		OK:           true,
@@ -144,8 +158,11 @@ func (im *impl) Status() sdk.Status {
 // Handle 是响应回调：平台每来一条请求调一次。
 func (im *impl) Handle(req plugin.Request, host *sdk.Host) plugin.Response {
 	switch req.Op {
-	case "echo":
+	case "回显":
 		return plugin.Response{OK: true, Data: req.Args}
+	case "报时":
+		raw, _ := json.Marshal(map[string]string{"时间": time.Now().Format("2006-01-02 15:04:05")})
+		return plugin.Response{OK: true, Data: raw}
 	}
 	return plugin.Response{OK: false, Error: "不支持的操作: " + req.Op}
 }

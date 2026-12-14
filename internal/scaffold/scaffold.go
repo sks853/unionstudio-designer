@@ -80,7 +80,13 @@ func (s *Spec) Normalize() {
 		}
 	}
 	if len(caps) == 0 && s.Kind != KindPage {
-		caps = []string{"echo"}
+		// 示例操作直接用中文名：界面与清单里不出现英文术语，
+		// 操作标识只是协议里的字符串，插件作者可以随意命名。
+		if s.Kind == KindService {
+			caps = []string{"回显", "报时"}
+		} else {
+			caps = []string{"回显", "报时", "求和"}
+		}
 	}
 	s.Capabilities = caps
 }

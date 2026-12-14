@@ -1323,7 +1323,7 @@
         return '<span class="dz-chip">' + esc(c) + '<button data-cap-del="' + i + '" title="移除">×</button></span>';
       }).join('') +
       '<input class="dz-chip-in" id="mf-cap-in" placeholder="输入后回车"></div>' +
-      '<div style="font-size:10.5px;color:var(--dim2)">除 describe 外的每个操作都要在这里声明，平台按它放行</div></div>';
+      '<div style="font-size:10.5px;color:var(--dim2)">「说明」由平台内置应答，其余每个操作都要在这里声明，平台按它放行</div></div>';
 
     html += '<div class="dz-sec"><h4>参数</h4>';
     if (!d.config.length) {
@@ -1639,11 +1639,24 @@
       if (f.kind === 'error') cls = 'err';
       if (f.kind === 'host') cls = 'host';
       var arrow = f.dir === 'in' ? '→' : '←';
-      return '<div class="dz-frame ' + cls + '"><div class="dz-frame-head"><b>' + arrow + ' ' + esc(f.kind) + '</b>' +
+      return '<div class="dz-frame ' + cls + '"><div class="dz-frame-head"><b>' + arrow + ' ' + esc(frameKind(f.kind)) + '</b>' +
         '<span>' + f.at_ms + ' ms</span><span>' + esc(f.note || '') + '</span></div>' +
         '<div class="dz-frame-body">' + esc(f.text) + '</div></div>';
     }).join('');
-    host.innerHTML = head + rows + (res.stderr ? '<div class="dz-frame err"><div class="dz-frame-head"><b>stderr</b></div><div class="dz-frame-body">' + esc(res.stderr) + '</div></div>' : '');
+    host.innerHTML = head + rows + (res.stderr ? '<div class="dz-frame err"><div class="dz-frame-head"><b>错误输出</b></div><div class="dz-frame-body">' + esc(res.stderr) + '</div></div>' : '');
+  }
+
+  // frameKind 把协议里的帧类型翻成界面上的中文。
+  function frameKind(k) {
+    return {
+      handshake: '握手',
+      request: '请求',
+      host: '宿主',
+      heartbeat: '心跳',
+      response: '响应',
+      error: '错误',
+      stderr: '错误输出'
+    }[k] || k;
   }
 
   function runProbe() {
@@ -2009,6 +2022,19 @@
     return m ? 'Go ' + m[1] : String(s);
   }
 
+  // opLabel 把协议里的内置操作名翻成界面上的中文；插件声明的操作按原名显示。
+  function opLabel(o) {
+    return o === 'describe' ? '说明（平台内置）' : o;
+  }
+
+  // opExample 给每个操作一份可直接发的参数样例。
+  var OP_EXAMPLE = {
+    'describe': '{}',
+    '回显': '{"hello":"世界"}',
+    '报时': '{}',
+    '求和': '{"a":1,"b":2}'
+  };
+
   function renderProbeOps() {
     var ops = ['describe'];
     var caps = [];
@@ -2022,11 +2048,19 @@
     var sel = $('dz-op');
     var prev = sel.value;
     sel.innerHTML = ops.map(function (o) {
-      return '<option value="' + esc(o) + '">' + esc(o) + '</option>';
+      return '<option value="' + esc(o) + '">' + esc(opLabel(o)) + '</option>';
     }).join('');
-    // 默认发一个插件真能处理的操作：有声明能力就取第一个，没有再退回 describe。
-    if (prev && ops.indexOf(prev) >= 0) sel.value = prev;
+    // 默认发一个插件真能处理的操作：有声明能力就取第一个；只有用户主动选了别的才保留。
+    if (prev && prev !== 'describe' && ops.indexOf(prev) >= 0) sel.value = prev;
     else sel.value = caps.length ? caps[0] : ops[0];
+    fillArgs(sel.value);
+  }
+
+  // fillArgs 换操作时顺手填一份参数样例，省得用户猜参数长什么样。
+  function fillArgs(op) {
+    var box = $('dz-args');
+    if (!box) return;
+    box.value = OP_EXAMPLE[op] || '{}';
   }
 
   // ---------- 面板切换 ----------
@@ -2176,6 +2210,7 @@
     $('dz-package').addEventListener('click', doPackage);
     $('dz-install').addEventListener('click', doInstall);
     $('dz-probe-run').addEventListener('click', runProbe);
+    $('dz-op').addEventListener('change', function () { fillArgs(this.value); });
 
     // 顶栏「环境」：按需展开的详情面板，默认收起，不占编辑区。
     var envPop = $('dz-env-pop'), envToggle = $('dz-env-toggle');
