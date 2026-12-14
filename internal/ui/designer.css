@@ -29,10 +29,13 @@
 
 .dz-grid {
   flex: 1; min-height: 0;
-  display: grid; grid-template-columns: 208px 236px minmax(0, 1fr) 392px; gap: 10px;
+  --w-units: 208px; --w-tree: 236px;
+  display: grid; grid-template-columns: var(--w-units) var(--w-tree) minmax(0, 1fr) 392px; gap: 10px;
 }
+.dz-grid.units-folded { --w-units: 30px; }
+.dz-grid.tree-folded { --w-tree: 30px; }
 @media (max-width: 1360px) {
-  .dz-grid { grid-template-columns: 176px 198px minmax(0, 1fr) 330px; }
+  .dz-grid { --w-units: 176px; --w-tree: 198px; grid-template-columns: var(--w-units) var(--w-tree) minmax(0, 1fr) 330px; }
 }
 
 .dz-rail, .dz-tree, .dz-editor, .dz-side {
@@ -278,3 +281,34 @@
 .dz-modal-box h3 { margin: 0 0 12px; font-size: 13.5px; font-weight: 600; }
 .dz-modal-body { display: flex; flex-direction: column; gap: 9px; max-height: 60vh; overflow: auto; }
 .dz-modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+/* ---------- 左右两栏收纳（折叠成竖条） ---------- */
+
+.dz-fold {
+  display: grid; place-items: center; width: 18px; height: 18px; padding: 0; flex: none;
+  background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
+  color: var(--dim2); font-size: 12px; line-height: 1; cursor: pointer;
+}
+.dz-fold:hover { color: var(--txt); border-color: var(--line3); background: var(--hl); }
+.dz-fold:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+
+.dz-grid.units-folded .dz-rail-head,
+.dz-grid.tree-folded .dz-tree-head {
+  flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: 8px; padding: 8px 0; border-bottom: 0;
+  flex: 1 1 auto; height: 100%; min-height: 0; overflow: hidden;
+}
+.dz-grid.units-folded .dz-rail-head > .dz-grow,
+.dz-grid.tree-folded .dz-tree-head > .dz-grow { display: none; }
+.dz-grid.units-folded .dz-rail-title,
+.dz-grid.tree-folded .dz-tree-title {
+  writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 1px;
+  max-height: 100%; min-height: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: var(--txt); font-weight: 550;
+}
+.dz-grid.units-folded #dz-unit-new,
+.dz-grid.tree-folded #dz-file-new { display: none; }
+.dz-grid.units-folded .dz-units,
+.dz-grid.units-folded .dz-rail-foot,
+.dz-grid.tree-folded .dz-tree-body { display: none; }
+.dz-grid.units-folded .dz-rail,
+.dz-grid.tree-folded .dz-tree { cursor: default; }

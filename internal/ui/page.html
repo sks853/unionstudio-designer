@@ -12,18 +12,24 @@
     <button type="button" class="mini ghost" id="dz-refresh">刷新</button>
   </div>
 
-  <div class="dz-grid">
-    <aside class="dz-rail">
-      <div class="dz-rail-head"><span>插件</span><button type="button" class="mini ghost" id="dz-unit-new" title="新建插件">＋</button></div>
+  <div class="dz-grid" id="dz-grid">
+    <aside class="dz-rail" id="dz-rail">
+      <div class="dz-rail-head">
+        <span class="dz-rail-title">插件</span>
+        <span class="dz-grow"></span>
+        <button type="button" class="mini ghost" id="dz-unit-new" title="新建插件">＋</button>
+        <button type="button" class="dz-fold" id="dz-rail-fold" title="收起插件栏" aria-expanded="true">‹</button>
+      </div>
       <div class="dz-units" id="dz-units"></div>
       <div class="dz-rail-foot" id="dz-ws-meta"></div>
     </aside>
 
-    <section class="dz-tree">
+    <section class="dz-tree" id="dz-tree-pane">
       <div class="dz-tree-head">
         <span class="dz-tree-title" id="dz-tree-title">文件</span>
         <span class="dz-grow"></span>
         <button type="button" class="mini ghost" id="dz-file-new" title="新建文件">＋</button>
+        <button type="button" class="dz-fold" id="dz-tree-fold" title="收起文件栏" aria-expanded="true">‹</button>
       </div>
       <div class="dz-tree-body" id="dz-tree"></div>
     </section>

@@ -252,6 +252,7 @@
     var host = $('dz-tree');
     if (!S.unit) { host.innerHTML = '<div class="dz-tree-empty">选择或新建一个插件</div>'; $('dz-tree-title').textContent = '文件'; return; }
     $('dz-tree-title').textContent = S.unitView ? (S.unitView.label || S.unit) : S.unit;
+    $('dz-tree-title').title = S.unit ? (S.unitView && S.unitView.label ? S.unitView.label + ' · ' + S.unit : S.unit) : '文件';
     var tree = buildTree(S.tree);
     var out = [];
     var walk = function (node, depth) {
@@ -1413,6 +1414,23 @@
 
   // ---------- 按钮 ----------
 
+  // 两栏收纳：折叠后只留 30px 竖条，标题竖排，展开恢复原宽。
+  function bindFold(btnId, cls, label) {
+    var grid = $('dz-grid'), btn = $(btnId);
+    function apply(folded) {
+      grid.classList.toggle(cls, folded);
+      btn.textContent = folded ? '›' : '‹';
+      btn.title = (folded ? '展开' : '收起') + label;
+      btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
+    }
+    btn.addEventListener('click', function () {
+      apply(!grid.classList.contains(cls));
+      // 折叠改变栏宽后，代码区宽度跟着变，补一次高亮重排对齐。
+      renderHighlight();
+    });
+    apply(false);
+  }
+
   function bindUI() {
     $('dz-ws').addEventListener('change', function (ev) {
       S.ws = ev.target.value;
@@ -1463,6 +1481,8 @@
     });
 
     $('dz-refresh').addEventListener('click', function () { refresh(true); });
+    bindFold('dz-rail-fold', 'units-folded', '插件栏');
+    bindFold('dz-tree-fold', 'tree-folded', '文件栏');
     $('dz-save').addEventListener('click', saveActive);
     $('dz-issue-btn').addEventListener('click', function () { showPanel('problems'); });
     $('dz-build').addEventListener('click', doBuild);
