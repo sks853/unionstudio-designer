@@ -91,6 +91,7 @@ func (m *Module) Index() *codeintel.Index { return m.idx }
 func (m *Module) Routes() []platform.Route {
 	return []platform.Route{
 		{Method: "GET", Pattern: "/api/designer/state", Handler: m.handleState},
+		{Method: "POST", Pattern: "/api/designer/projects", Handler: m.handleProjectCreate},
 		{Method: "POST", Pattern: "/api/designer/workspaces", Handler: m.handleWorkspaceCreate},
 		{Method: "POST", Pattern: "/api/designer/workspaces/open", Handler: m.handleWorkspaceOpen},
 		{Method: "POST", Pattern: "/api/designer/workspaces/active", Handler: m.handleWorkspaceActive},
@@ -119,7 +120,7 @@ func (m *Module) Routes() []platform.Route {
 func (m *Module) active(id string) (*workspace.Workspace, error) {
 	refs := m.store.List()
 	if len(refs) == 0 {
-		return nil, fmt.Errorf("还没有工作区：先新建一个")
+		return nil, fmt.Errorf("还没有工程：先新建一个")
 	}
 	if strings.TrimSpace(id) == "" {
 		id = m.store.Active()
@@ -133,11 +134,11 @@ func (m *Module) active(id string) (*workspace.Workspace, error) {
 		}
 		w, err := workspace.Load(r.Path)
 		if err != nil {
-			return nil, fmt.Errorf("工作区 %s 打不开: %w", r.Name, err)
+			return nil, fmt.Errorf("工程 %s 打不开: %w", r.Name, err)
 		}
 		return w, nil
 	}
-	return nil, fmt.Errorf("工作区 %s 未登记", id)
+	return nil, fmt.Errorf("工程 %s 未登记", id)
 }
 
 // target 解析一次请求要操作的单元。
@@ -148,7 +149,7 @@ func (m *Module) target(wsID, unitID string) (*workspace.Workspace, *workspace.U
 	}
 	u, ok := w.Unit(unitID)
 	if !ok {
-		return nil, nil, "", fmt.Errorf("插件 %s 不存在", unitID)
+		return nil, nil, "", fmt.Errorf("工程 %s 不存在", unitID)
 	}
 	dir, err := w.UnitDir(u)
 	if err != nil {
@@ -165,13 +166,18 @@ func (m *Module) target(wsID, unitID string) (*workspace.Workspace, *workspace.U
 // bootstrap 在第一次启动时落一个能立刻跑通的示例：新建 → 构建 → 联调 → 安装
 // 这条链路需要一个真实对象来演示，空界面说明不了任何事。
 func (m *Module) bootstrap() error {
-	parent := filepath.Join(m.opts.Root, "workspaces")
-	w, err := workspace.Create(parent, "示例工作区")
+	parent := filepath.Join(m.opts.Root, "projects")
+	id := "hello-probe"
+	// 目录名用插件 id：平台按目录名认插件，中文工程名只放在元文件的 name 里。
+	w, err := workspace.Create(parent, id)
 	if err != nil {
 		return err
 	}
-	id := "hello-probe"
-	dir := filepath.Join(w.Root(), "units", id)
+	w.Name = "探针示例"
+	if err := w.Save(); err != nil {
+		return err
+	}
+	dir := w.Root()
 	spec := scaffold.Spec{
 		ID: id, Name: "探针示例", Version: "0.1.0",
 		Description: "示例一次性插件：describe 报出名称与能力，echo 原样回传参数。",
@@ -184,7 +190,7 @@ func (m *Module) bootstrap() error {
 	if err != nil {
 		return err
 	}
-	if err := w2.AddUnit(workspace.Unit{ID: id, Type: workspace.UnitUSPlugin, Dir: "units/" + id, Label: spec.Name}); err != nil {
+	if err := w2.AddUnit(workspace.Unit{ID: id, Type: workspace.UnitUSPlugin, Dir: ".", Label: spec.Name}); err != nil {
 		return err
 	}
 	_, err = m.store.Register(w2.Root())

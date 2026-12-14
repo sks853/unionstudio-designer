@@ -121,6 +121,9 @@ func Tree(root string, limit int) ([]Entry, error) {
 			return nil
 		}
 		name := d.Name()
+		if !d.IsDir() && name == MetaFile {
+			return nil // 工作区元文件是设计器自己的，不出现在工程文件树里
+		}
 		if d.IsDir() {
 			if name == ".designer" || name == ".git" || name == "node_modules" || name == "bin" {
 				return filepath.SkipDir

@@ -77,9 +77,14 @@ func (w *Workspace) Unit(id string) (*Unit, bool) {
 	return nil, false
 }
 
-// UnitDir 返回单元的绝对目录。
+// UnitDir 返回单元的绝对目录。Dir 为 "." 表示插件文件就在工程根下——
+// 页面上的「工程」就是这个目录本身，不再套一层 units。
 func (w *Workspace) UnitDir(u *Unit) (string, error) {
-	return SafeJoin(w.root, filepath.ToSlash(u.Dir))
+	d := strings.TrimSpace(filepath.ToSlash(u.Dir))
+	if d == "" || d == "." {
+		return w.root, nil
+	}
+	return SafeJoin(w.root, d)
 }
 
 // AddUnit 登记一个单元。目录必须已经在工作区里，且相对路径不能越界。
@@ -132,16 +137,16 @@ func Load(dir string) (*Workspace, error) {
 	raw, err := os.ReadFile(filepath.Join(abs, MetaFile))
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("%s 不是工作区（缺少 %s）：请用「新建工作区」创建", abs, MetaFile)
+			return nil, fmt.Errorf("%s 不是工程目录（缺少 %s）：请用「新建工程」创建", abs, MetaFile)
 		}
 		return nil, err
 	}
 	w := &Workspace{}
 	if err := json.Unmarshal(raw, w); err != nil {
-		return nil, fmt.Errorf("工作区元文件不是合法 JSON: %w", err)
+		return nil, fmt.Errorf("工程元文件不是合法 JSON: %w", err)
 	}
 	if w.Schema > Schema {
-		return nil, fmt.Errorf("工作区版本 %d 高于本程序支持的 %d", w.Schema, Schema)
+		return nil, fmt.Errorf("工程元文件版本 %d 高于本程序支持的 %d", w.Schema, Schema)
 	}
 	if w.Schema == 0 {
 		w.Schema = Schema
@@ -154,11 +159,48 @@ func Load(dir string) (*Workspace, error) {
 	return w, nil
 }
 
+// Adopt 把一个「已经是插件工程」的目录登记成工作区：根下已经有 plugin.json，
+// 插件文件就在根目录，元文件只补 Unit(dir=".")，不挪动任何文件。
+func Adopt(dir string) (*Workspace, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(filepath.Join(abs, "plugin.json"))
+	if err != nil {
+		return nil, fmt.Errorf("%s 里没有 plugin.json，不是插件工程", abs)
+	}
+	var probe struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Kind  string `json:"kind"`
+		Entry string `json:"entry"`
+	}
+	_ = json.Unmarshal(raw, &probe)
+	id := strings.TrimSpace(probe.ID)
+	if id == "" {
+		id = filepath.Base(abs)
+	}
+	name := strings.TrimSpace(probe.Name)
+	if name == "" {
+		name = id
+	}
+	w := &Workspace{Schema: Schema, Name: name, CreatedAt: Now(), root: abs}
+	w.Units = []Unit{{ID: id, Type: UnitUSPlugin, Dir: ".", Label: name, CreatedAt: Now()}}
+	if probe.Kind == "page" || (probe.Kind == "" && probe.Entry == "") {
+		w.Units[0].Type = UnitUSPage
+	}
+	if err := w.Save(); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
 // Create 在 parent 下建一个新工作区，返回打开结果。
 func Create(parent, name string) (*Workspace, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, fmt.Errorf("工作区名称不能为空")
+		return nil, fmt.Errorf("工程名称不能为空")
 	}
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return nil, err
@@ -171,7 +213,7 @@ func Create(parent, name string) (*Workspace, error) {
 		}
 		dir = filepath.Join(parent, fmt.Sprintf("%s-%d", base, i))
 		if i > 200 {
-			return nil, fmt.Errorf("同名工作区过多: %s", base)
+			return nil, fmt.Errorf("同名工程目录过多: %s", base)
 		}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -212,7 +254,7 @@ func OpenStore(path string) (*Store, error) {
 	switch {
 	case err == nil:
 		if err := json.Unmarshal(raw, &s.st); err != nil {
-			return nil, fmt.Errorf("工作区登记表损坏: %w", err)
+			return nil, fmt.Errorf("工程登记表损坏: %w", err)
 		}
 	case os.IsNotExist(err):
 		// 第一次启动：空登记表。
@@ -270,7 +312,7 @@ func (s *Store) SetActive(id string) error {
 			return s.saveLocked()
 		}
 	}
-	return fmt.Errorf("工作区 %s 未登记", id)
+	return fmt.Errorf("工程 %s 未登记", id)
 }
 
 // Register 登记并打开一个工作区目录；已登记时刷新名称与路径。
@@ -314,7 +356,7 @@ func (s *Store) Unregister(id string) error {
 		out = append(out, r)
 	}
 	if !found {
-		return fmt.Errorf("工作区 %s 未登记", id)
+		return fmt.Errorf("工程 %s 未登记", id)
 	}
 	s.st.Workspaces = out
 	if s.st.Active == id {
@@ -395,3 +437,4 @@ func Slug(s string) string {
 
 // Now 返回带时区的 ISO 时间串。
 func Now() string { return time.Now().Format(time.RFC3339) }
+

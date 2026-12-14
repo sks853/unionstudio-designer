@@ -104,7 +104,7 @@ func (m *Module) handleWorkspaceCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.Name) == "" {
-		fail(w, http.StatusBadRequest, "bad_params", "工作区名称不能为空")
+		fail(w, http.StatusBadRequest, "bad_params", "工程名称不能为空")
 		return
 	}
 	parent := filepath.Join(m.opts.Root, "workspaces")
@@ -135,14 +135,99 @@ func (m *Module) handleWorkspaceOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(m.opts.Root, "workspaces", path)
+		path = filepath.Join(m.opts.Root, "projects", path)
 	}
 	ws, err := m.store.Register(path)
+	if err != nil {
+		// 目录里没有工作区元文件但已经是插件工程（带 plugin.json）时直接收编，
+		// 这样「打开工程」可以直接指向任何一个插件目录。
+		if _, aerr := workspace.Adopt(path); aerr == nil {
+			ws, err = m.store.Register(path)
+		}
+	}
 	if err != nil {
 		fail(w, http.StatusBadRequest, "open_failed", err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": refOf(ws.Root()), "path": ws.Root()})
+}
+
+// handleProjectCreate 新建一个「工程」。页面上的工程就是一个插件工程，
+// 所以工作区与插件单元两步合一；插件建失败时把空工作区摘掉，不留垃圾。
+func (m *Module) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+		ID   string `json:"id"`
+		Type string `json:"type"`
+		Kind string `json:"kind"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	id := strings.TrimSpace(req.ID)
+	if !reUnitID.MatchString(id) {
+		fail(w, http.StatusBadRequest, "bad_params", "标识只能由字母、数字、_ 或 - 组成，长度 1..64")
+		return
+	}
+	if name == "" {
+		name = id
+	}
+	parent := filepath.Join(m.opts.Root, "projects")
+	// 目录名必须等于插件 id（平台按目录名扫描），显示名另外记在元文件里。
+	ws, err := workspace.Create(parent, id)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "create_failed", err.Error())
+		return
+	}
+	ws.Name = name
+	if err := ws.Save(); err != nil {
+		fail(w, http.StatusInternalServerError, "save_failed", err.Error())
+		return
+	}
+	spec := scaffold.Spec{ID: id, Name: name, USRoot: m.opts.USRoot}
+	switch req.Type {
+	case workspace.UnitUSPage:
+		spec.Kind = scaffold.KindPage
+		spec.Description = "纯页面插件：只有清单与页面。"
+	case "", workspace.UnitUSPlugin:
+		spec.Kind = req.Kind
+		if spec.Kind != scaffold.KindService {
+			spec.Kind = scaffold.KindOneshot
+		}
+		if spec.Kind == scaffold.KindService {
+			spec.Description = "常驻插件：平台分配端口并反代。"
+		} else {
+			spec.Description = "一次性插件：一次调用一个进程。"
+		}
+	default:
+		_ = m.store.Unregister(refOf(ws.Root()))
+		fail(w, http.StatusBadRequest, "bad_params", "未知插件类型: "+req.Type)
+		return
+	}
+	dir := ws.Root()
+	if err := scaffold.Create(dir, spec); err != nil {
+		_ = m.store.Unregister(refOf(ws.Root()))
+		fail(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+		return
+	}
+	ws2, err := workspace.Load(ws.Root())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "reload_failed", err.Error())
+		return
+	}
+	unit := workspace.Unit{ID: id, Type: req.Type, Dir: ".", Label: name}
+	if unit.Type == "" {
+		unit.Type = workspace.UnitUSPlugin
+	}
+	if err := ws2.AddUnit(unit); err != nil {
+		fail(w, http.StatusInternalServerError, "register_failed", err.Error())
+		return
+	}
+	_ = m.store.Touch(ws2)
+	_ = m.store.SetActive(refOf(ws2.Root()))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ws": refOf(ws2.Root()), "unit": unit})
 }
 
 func (m *Module) handleWorkspaceActive(w http.ResponseWriter, r *http.Request) {
@@ -328,3 +413,4 @@ func (m *Module) handleAsset(w http.ResponseWriter, r *http.Request) {
 }
 
 func refOf(path string) string { return workspace.RefID(path) }
+

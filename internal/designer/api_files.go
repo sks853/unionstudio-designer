@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -33,22 +34,30 @@ func (m *Module) handleFileGet(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "read_failed", err.Error())
 		return
 	}
+	var mtime string
+	if st, err := os.Stat(full); err == nil {
+		mtime = strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"path":     filepath.ToSlash(rel),
 		"content":  text,
 		"editable": workspace.Editable(rel) && !scaffold.EntryOwned(rel),
 		"language": languageOf(rel),
 		"size":     len(text),
+		"mtime":    mtime,
 	})
 }
 
 // handleFilePut 保存一个文件。
+// base_mtime 是打开这份内容时磁盘的修改时间：外部工具改过磁盘时两边对不上，
+// 直接覆盖会把别人的改动吞掉，所以回 409 让页面问一句「用哪份」。
 func (m *Module) handleFilePut(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		WS      string `json:"ws"`
-		Unit    string `json:"unit"`
-		Path    string `json:"path"`
-		Content string `json:"content"`
+		WS        string `json:"ws"`
+		Unit      string `json:"unit"`
+		Path      string `json:"path"`
+		Content   string `json:"content"`
+		BaseMtime string `json:"base_mtime"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, "bad_json", err.Error())
@@ -68,11 +77,29 @@ func (m *Module) handleFilePut(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "entry_owned", "main.go 是设计器生成的入口（sdk.Run / sdk.RunService），业务写在 plugin.go")
 		return
 	}
+	if req.BaseMtime != "" {
+		if st, err := os.Stat(full); err == nil {
+			cur := strconv.FormatInt(st.ModTime().UnixNano(), 10)
+			if cur != req.BaseMtime {
+				disk, _ := workspace.ReadText(full)
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"error":   map[string]string{"code": "conflict", "message": "这份文件在磁盘上被别的程序改过了"},
+					"content": disk,
+					"mtime":   cur,
+				})
+				return
+			}
+		}
+	}
 	if err := workspace.WriteText(full, req.Content); err != nil {
 		fail(w, http.StatusBadRequest, "write_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "size": len(req.Content)})
+	var mtime string
+	if st, err := os.Stat(full); err == nil {
+		mtime = strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "size": len(req.Content), "mtime": mtime})
 }
 
 // handleFileOp 处理新建 / 重命名 / 删除 / 建目录。

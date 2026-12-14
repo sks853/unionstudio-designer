@@ -105,7 +105,7 @@ func main() {
 		},
 		Pages: []platform.Page{{
 			ID: "designer", Label: "插件设计器", LabelKey: "nav.designer",
-			Sub: "工作区 · 补全 · 联调", Icon: "✎", Order: 20,
+			Sub: "工程 · 补全 · 联调", Icon: "✎", Order: 20,
 			Template: "page.html", FS: ui.FS,
 		}},
 		Modules: []platform.Module{mod},

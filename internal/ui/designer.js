@@ -66,7 +66,10 @@
         try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
         if (!res.ok) {
           var msg = data && data.error ? data.error.message : ('HTTP ' + res.status);
-          throw new Error(msg);
+          var err = new Error(msg);
+          err.code = data && data.error ? data.error.code : '';
+          err.payload = data;
+          throw err;
         }
         return data;
       });
@@ -110,47 +113,61 @@
 
   // ---------- 状态与选择 ----------
 
-  // booted 为假表示页面刚载入：不自动接管上次的工作区，先停在开始页。
+  // booted 为假表示页面刚载入：不自动接管上次的工程，先停在开始页。
   var booted = false;
+
+  // 页面上的「工程」就是一个插件工程：把一个工作区里的每个插件单元摊平，
+  // 一个单元即一个工程，界面上不再出现「插件」这一层。
+  function projects() {
+    var out = [];
+    ((S.state && S.state.workspaces) || []).forEach(function (w) {
+      (w.units || []).forEach(function (u) {
+        var raw = String(u.dir == null ? '' : u.dir);
+        var dir = raw.replace(/\//g, '\\');
+        var path = (!dir || dir === '.') ? w.path : (w.path + '\\' + dir);
+        out.push({
+          key: w.id + '|' + u.id, ws: w.id, unit: u.id,
+          name: u.label || u.id,
+          kind: u.kind, entry: u.entry, issues: u.issues,
+          exists: w.exists, path: path
+        });
+      });
+    });
+    return out;
+  }
+
+  function projectOf(ws, unit) {
+    var list = projects();
+    for (var i = 0; i < list.length; i++) if (list[i].ws === ws && list[i].unit === unit) return list[i];
+    return null;
+  }
 
   function refresh(keep) {
     return api('/state').then(function (st) {
       S.state = st;
       renderEnvPanel();
 
-      var wsList = st.workspaces || [];
-      var wsOk = keep && wsList.some(function (w) { return w.id === S.ws; });
-      S.ws = wsOk ? S.ws : (booted ? (st.active || '') : '');
+      var keepIt = booted && keep && S.ws && S.unit && projectOf(S.ws, S.unit);
+      if (!keepIt) {
+        S.ws = ''; S.unit = ''; S.unitView = null;
+        S.tree = []; S.tabs = []; S.active = '';
+        S.manifest = null; S.draft = null;
+      }
       booted = true;
 
-      var wsv = wsList.filter(function (w) { return w.id === S.ws; })[0] || null;
-      if (!wsv) {
-        S.ws = '';
-        S.unit = ''; S.unitView = null; S.tree = []; S.tabs = []; S.active = '';
-        S.manifest = null; S.draft = null;
+      if (!S.ws || !S.unit) {
         renderStart();
         showStart(true);
         renderBar();
+        renderTabs(); renderTree(); setEditor('');
+        renderManifest(); renderIssues();
+        S.unitView = null;
+        $('dz-tree-title').textContent = '文件';
         return;
       }
       showStart(false);
       renderBar();
-      var units = wsv ? (wsv.units || []) : [];
-      var uOk = keep && units.some(function (u) { return u.id === S.unit; });
-      var nextUnit = uOk ? S.unit : ((units[0] && units[0].id) || '');
-
-      renderUnits(units);
-      if (!nextUnit) {
-        S.unit = ''; S.unitView = null; S.tree = []; S.tabs = []; S.active = '';
-        renderTabs(); setEditor(''); renderTree(); S.manifest = null; S.draft = null;
-        renderManifest(); renderIssues();
-        $('dz-tree-title').textContent = '文件';
-        return;
-      }
-      if (nextUnit !== S.unit || !keep) {
-        S.tabs = []; S.active = '';
-      }
-      return selectUnit(nextUnit, true);
+      return selectUnit(S.unit, true);
     }).catch(function (e) {
       say(e.message, true);
     });
@@ -165,7 +182,6 @@
       var us = refs[i].units || [];
       for (var j = 0; j < us.length; j++) if (us[j].id === id) S.unitView = us[j];
     }
-    renderUnits();
     return Promise.all([
       api(unitUrl('/tree')).then(function (d) { S.tree = d.entries || []; }),
       loadManifest()
@@ -186,12 +202,12 @@
 
   function renderBar() {
     var sel = $('dz-ws');
-    var list = (S.state && S.state.workspaces) || [];
-    var opts = list.map(function (w) {
-      return '<option value="' + esc(w.id) + '"' + (w.id === S.ws ? ' selected' : '') + '>' + esc(w.name) + '</option>';
+    var list = projects();
+    var opts = list.map(function (p) {
+      return '<option value="' + esc(p.key) + '"' + (p.ws === S.ws && p.unit === S.unit ? ' selected' : '') + '>' + esc(p.name) + '</option>';
     }).join('');
-    if (!opts) opts = '<option value="">（未打开工作区）</option>';
-    else if (!S.ws) opts = '<option value="" selected>（未打开工作区）</option>' + opts;
+    if (!opts) opts = '<option value="">（还没有工程）</option>';
+    else if (!S.ws || !S.unit) opts = '<option value="" selected>（未打开工程）</option>' + opts;
     sel.innerHTML = opts;
     sel.disabled = !list.length;
     $('dz-ws-close').disabled = !S.ws;
@@ -203,76 +219,113 @@
     }
     $('dz-env').textContent = env.join('  ·  ');
     $('dz-env').title = env.join('\n');
-    $('dz-ws-meta').textContent = '';
-    $('dz-ws-meta').title = '';
   }
 
-  // 开始页：未打开工作区时代替四栏工作台。
+  // 开始页：未打开工程时代替工作台。
   function showStart(on) {
     $('dz-start').hidden = !on;
     $('dz-grid').hidden = on;
     $('dz-ws-new').hidden = on;
     $('dz-ws-open').hidden = on;
+    // 开始页本身就是工程入口：顶栏不再重复一个「工程」下拉与关闭。
+    $('dz-ws').hidden = on;
+    $('dz-ws-lbl').hidden = on;
+    $('dz-ws-close').hidden = on;
   }
 
   function renderStart() {
     var host = $('dz-start-list');
-    var list = (S.state && S.state.workspaces) || [];
+    var list = projects();
     if (!list.length) {
-      host.innerHTML = '<div class="dz-start-empty">还没有工作区。先新建一个，或打开已有的目录。</div>';
+      host.innerHTML = '<div class="dz-start-empty">还没有工程。先新建一个，或把已有的插件目录打开。</div>';
       return;
     }
-    host.innerHTML = list.map(function (w) {
-      var n = (w.units || []).length;
-      return '<div class="dz-start-row" data-id="' + esc(w.id) + '" role="button" tabindex="0" title="打开 ' + esc(w.path) + '">' +
-        '<span class="dz-start-name">' + esc(w.name || w.id) + '</span>' +
-        '<span class="dz-start-path">' + esc(w.path) + '</span>' +
-        '<span class="dz-start-count">' + n + ' 个插件</span>' +
-        (w.exists ? '' : '<span class="dz-start-bad">目录已不在</span>') +
-        '<button type="button" class="mini ghost dz-start-del" data-del="' + esc(w.id) + '" title="仅从列表移除，不删除磁盘目录">移除</button>' +
+    host.innerHTML = list.map(function (p) {
+      var kindText = p.kind === 'service' ? '常驻' : (p.kind === 'page' ? '页面' : '一次性');
+      var bad = p.exists ? '' : '<span class="dz-start-bad">目录已不在</span>';
+      var issues = p.issues > 0 ? '<span class="dz-start-bad">' + p.issues + ' 个问题</span>' : '';
+      var rel = p.path, root = S.state && S.state.root;
+      if (root && rel.toLowerCase().indexOf(String(root).toLowerCase()) === 0) {
+        rel = rel.slice(String(root).length).replace(/^\\+/, '');
+      }
+      return '<div class="dz-start-row" data-key="' + esc(p.key) + '" role="button" tabindex="0" title="打开 ' + esc(p.path) + '">' +
+        '<span class="dz-start-name">' + esc(p.name) + '</span>' +
+        '<span class="dz-start-path">' + esc(rel) + '</span>' +
+        '<span class="dz-start-meta"><span class="dz-start-count">' + kindText + '</span>' + issues + bad +
+        '<button type="button" class="mini ghost dz-start-del" data-del="' + esc(p.key) + '" title="仅从列表移除，不删除磁盘目录">移除</button></span>' +
         '</div>';
     }).join('');
     Array.prototype.forEach.call(host.querySelectorAll('.dz-start-row'), function (row) {
       row.addEventListener('click', function (ev) {
         if (ev.target.closest('[data-del]')) return;
-        openWorkspace(row.getAttribute('data-id'));
+        openProject(row.getAttribute('data-key'));
       });
       row.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openWorkspace(row.getAttribute('data-id')); }
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openProject(row.getAttribute('data-key')); }
       });
     });
     Array.prototype.forEach.call(host.querySelectorAll('[data-del]'), function (btn) {
       btn.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        post('/workspaces/remove', { id: btn.getAttribute('data-del') })
+        var key = btn.getAttribute('data-del');
+        var p = key.split('|');
+        post('/workspaces/remove', { id: p[0] })
           .then(function () { return refresh(false); })
           .catch(function (e) { say(e.message, true); });
       });
     });
   }
 
-  function openWorkspace(id) {
-    if (!id) return;
-    post('/workspaces/active', { id: id }).then(function () {
-      S.ws = id; S.unit = ''; S.tabs = []; S.active = '';
+  // openProject 接一个「工程」键（工作区｜单元）：打开它，并把它记成当前工程。
+  function openProject(key) {
+    if (!key) return Promise.resolve();
+    var parts = key.split('|');
+    var ws = parts[0], unit = parts[1];
+    if (!ws || !unit) return Promise.resolve();
+    return post('/workspaces/active', { id: ws }).then(function () {
+      S.ws = ws; S.unit = unit; S.tabs = []; S.active = '';
       showStart(false);
       return refresh(true);
     }).catch(function (e) { say(e.message, true); });
   }
 
-  function newWorkspace() {
-    ask('新建工作区', [{ key: 'name', label: '名称', placeholder: '例如：我的插件工坊' }]).then(function (v) {
-      if (!v || !v.name.trim()) return;
-      post('/workspaces', { name: v.name.trim() }).then(function () { refresh(false); })
+  // newProject 一次建完一个工程：工作区与插件单元在后台一起建，页面上只有一个工程。
+  function newProject() {
+    var types = (S.state && S.state.types) || [];
+    var typeOpts = types.map(function (t) { return { value: t.id, label: t.label }; });
+    if (!typeOpts.length) typeOpts = [{ value: 'us-plugin', label: 'US 插件' }];
+    ask('新建工程', [
+      { key: 'name', label: '名称', placeholder: '例如：探针示例' },
+      { key: 'id', label: '标识（同时作为目录名）', placeholder: 'hello-probe' },
+      { key: 'type', label: '类型', type: 'select', options: typeOpts },
+      { key: 'kind', label: '形态（页面类型忽略）', type: 'select', options: [{ value: 'oneshot', label: '一次性' }, { value: 'service', label: '常驻' }] }
+    ]).then(function (v) {
+      if (!v) return;
+      var id = v.id.trim();
+      if (!id) { say('工程标识不能为空', true); return; }
+      post('/projects', { name: v.name.trim() || id, id: id, type: v.type, kind: v.kind })
+        .then(function (d) {
+          S.ws = d.ws; S.unit = d.unit.id; S.tabs = []; S.active = '';
+          showStart(false);
+          return refresh(true);
+        })
         .catch(function (e) { say(e.message, true); });
     });
   }
 
-  function openWorkspaceDir() {
-    ask('打开已有工作区', [{ key: 'path', label: '目录路径（相对 run/workspaces 或绝对路径）', placeholder: 'D:\\dev\\my-workspace' }]).then(function (v) {
+  // openProjectDir 打开一个已有目录：里面是插件工程（工作区目录，或直接是插件目录）。
+  function openProjectDir() {
+    ask('打开工程', [{ key: 'path', label: '目录路径（相对 run/workspaces 或绝对路径）', placeholder: 'D:\\dev\\my-plugin' }]).then(function (v) {
       if (!v || !v.path.trim()) return;
-      post('/workspaces/open', { path: v.path.trim() }).then(function () { refresh(false); })
-        .catch(function (e) { say(e.message, true); });
+      post('/workspaces/open', { path: v.path.trim() }).then(function (d) {
+        return api('/state').then(function (st) {
+          S.state = st;
+          var wsv = (st.workspaces || []).filter(function (w) { return w.id === d.id; })[0];
+          var u = wsv && (wsv.units || [])[0];
+          if (!u) { say('这个目录里还没有插件工程', true); return refresh(false); }
+          return openProject(d.id + '|' + u.id);
+        });
+      }).catch(function (e) { say(e.message, true); });
     });
   }
 
@@ -282,45 +335,6 @@
       S.ws = ''; S.unit = ''; S.tabs = []; S.active = '';
       return refresh(false);
     }).catch(function (e) { say(e.message, true); });
-  }
-
-  function renderUnits(units) {
-    var wsv = null, refs = (S.state && S.state.workspaces) || [];
-    for (var i = 0; i < refs.length; i++) if (refs[i].id === S.ws) wsv = refs[i];
-    if (!units) units = wsv ? (wsv.units || []) : [];
-    var host = $('dz-units');
-    var foot = $('dz-ws-meta');
-    foot.textContent = wsv ? wsv.path : '';
-    foot.title = foot.textContent;
-    if (!units.length) {
-      host.innerHTML = '<div class="dz-empty">' + (S.ws ? '还没有插件，点右上角的 ＋ 新建' : '先新建一个工作区') + '</div>';
-      return;
-    }
-    host.innerHTML = units.map(function (u) {
-      var kind = u.kind === 'service' ? 'svc' : (u.kind === 'page' ? 'page' : '');
-      var kindText = u.kind === 'service' ? '常驻' : (u.kind === 'page' ? '页面' : '一次性');
-      var issues = u.issues > 0 ? '<span class="dz-badge bad">' + u.issues + '</span>' : '';
-      return '<div class="dz-unit' + (u.id === S.unit ? ' active' : '') + '" data-unit="' + esc(u.id) + '">' +
-        '<div class="dz-unit-top"><span class="dz-unit-name">' + esc(u.label || u.id) + '</span>' +
-        '<span class="dz-badge ' + kind + '">' + kindText + '</span>' + issues +
-        '<button class="dz-unit-del" data-del="' + esc(u.id) + '" title="删除插件">×</button></div>' +
-        '<div class="dz-unit-sub">' + esc(u.id) + (u.entry ? ' · ' + esc(u.entry) : '') + '</div>' +
-        '</div>';
-    }).join('');
-    host.querySelectorAll('.dz-unit').forEach(function (el) {
-      el.addEventListener('click', function (ev) {
-        if (ev.target.closest('[data-del]')) return;
-        if (el.dataset.unit === S.unit) return;
-        S.tabs = []; S.active = '';
-        selectUnit(el.dataset.unit, false);
-      });
-    });
-    host.querySelectorAll('[data-del]').forEach(function (btn) {
-      btn.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        removeUnit(btn.dataset.del);
-      });
-    });
   }
 
   // ---------- 文件树 ----------
@@ -353,7 +367,7 @@
 
   function renderTree() {
     var host = $('dz-tree');
-    if (!S.unit) { host.innerHTML = '<div class="dz-tree-empty">选择或新建一个插件</div>'; $('dz-tree-title').textContent = '文件'; return; }
+    if (!S.unit) { host.innerHTML = '<div class="dz-tree-empty">打开一个工程</div>'; $('dz-tree-title').textContent = '文件'; return; }
     $('dz-tree-title').textContent = S.unitView ? (S.unitView.label || S.unit) : S.unit;
     $('dz-tree-title').title = S.unit ? (S.unitView && S.unitView.label ? S.unitView.label + ' · ' + S.unit : S.unit) : '文件';
     var tree = buildTree(S.tree);
@@ -440,7 +454,7 @@
     var found = S.tabs.filter(function (t) { return t.path === path; })[0];
     if (found) { activate(path); return Promise.resolve(); }
     return api(unitUrl('/file') + '&path=' + enc(path)).then(function (d) {
-      S.tabs.push({ path: path, content: d.content, lang: d.language, editable: d.editable, dirty: false });
+      S.tabs.push({ path: path, content: d.content, lang: d.language, editable: d.editable, dirty: false, mtime: d.mtime || '' });
       activate(path);
       renderTree();
     }).catch(function (e) { say(e.message, true); });
@@ -492,20 +506,93 @@
     if (!t.dirty) { t.dirty = true; renderTabs(); }
   }
 
-  function saveActive() {
+  function saveActive(force) {
     var t = activeTab();
     if (!t) return Promise.resolve();
     if (t.editable === false) { say('main.go 是设计器生成的入口，业务写在 plugin.go', true); return Promise.resolve(); }
     if (!t.dirty) return Promise.resolve();
-    return api('/file', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, path: t.path, content: t.content }) })
-      .then(function () {
+    return api('/file', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, path: t.path, content: t.content, base_mtime: force ? '' : (t.mtime || '') }) })
+      .then(function (d) {
         t.dirty = false;
+        if (d && d.mtime) t.mtime = d.mtime;
         renderTabs();
         say('已保存 ' + t.path);
         scheduleDiagnose(0);
         if (t.path === 'plugin.json') loadManifest().then(renderManifest);
       })
-      .catch(function (e) { say(e.message, true); });
+      .catch(function (e) {
+        if (e.code === 'conflict' && !force) {
+          var disk = (e.payload && e.payload.content) || '';
+          var mtime = (e.payload && e.payload.mtime) || '';
+          return askExternal(t.path, disk).then(function (choice) {
+            if (choice === 'disk') {
+              t.content = disk; t.mtime = mtime; t.dirty = false;
+              if (S.active === t.path) activate(t.path);
+              renderTabs();
+              say('已从磁盘重新加载 ' + t.path);
+              return;
+            }
+            if (choice === 'memory') return saveActive(true);
+          });
+        }
+        say(e.message, true);
+      });
+  }
+
+  // askExternal 外部程序改过磁盘时问一句：重新加载磁盘那份，还是保留内存里的。
+  function askExternal(path, disk) {
+    return new Promise(function (resolve) {
+      var modal = $('dz-modal'), ok = $('dz-modal-ok'), cancel = $('dz-modal-cancel');
+      $('dz-modal-title').textContent = '文件在磁盘上被改过';
+      var preview = String(disk || '').slice(0, 600);
+      $('dz-modal-body').innerHTML =
+        '<div class="dz-conflict"><b>' + esc(path) + '</b> 已被其它程序修改。要哪一份？</div>' +
+        '<div class="dz-conflict-tip">重新加载会丢掉内存里的改动；保留内存内容会在保存时覆盖磁盘。</div>' +
+        '<pre class="dz-conflict-pre">' + esc(preview) + (String(disk || '').length > 600 ? '\n…' : '') + '</pre>';
+      modal.hidden = false;
+      var onKey = function (ev) {
+        if (ev.key === 'Escape') { ev.preventDefault(); done(null); }
+      };
+      var done = function (choice) {
+        modal.hidden = true;
+        ok.textContent = '确定'; cancel.textContent = '取消';
+        ok.onclick = null; cancel.onclick = null;
+        document.removeEventListener('keydown', onKey);
+        resolve(choice);
+      };
+      ok.textContent = '从磁盘重新加载';
+      cancel.textContent = '保留内存内容';
+      ok.onclick = function () { done('disk'); };
+      cancel.onclick = function () { done('memory'); };
+      document.addEventListener('keydown', onKey);
+    });
+  }
+
+  // checkDisk 切回窗口时看一眼：当前文件在磁盘上是否被别人改过。
+  var checkingDisk = false;
+  function checkDisk() {
+    var t = activeTab();
+    if (!t || t.editable === false || checkingDisk) return;
+    var path = t.path, ws = S.ws, unit = S.unit;
+    checkingDisk = true;
+    api(unitUrl('/file') + '&path=' + enc(path)).then(function (d) {
+      checkingDisk = false;
+      var cur = activeTab();
+      if (!cur || cur.path !== path || S.ws !== ws || S.unit !== unit) return;
+      if (!d.mtime) return;
+      if (!cur.mtime) { cur.mtime = d.mtime; return; }
+      if (d.mtime === cur.mtime) return;
+      askExternal(path, d.content).then(function (choice) {
+        if (choice === 'disk') {
+          cur.content = d.content; cur.mtime = d.mtime; cur.dirty = false;
+          if (S.active === cur.path) activate(cur.path);
+          renderTabs();
+          say('已从磁盘重新加载 ' + path);
+        } else if (choice === 'memory') {
+          saveActive(true);
+        }
+      });
+    }).catch(function () { checkingDisk = false; });
   }
 
   function updatePos() {
@@ -1068,7 +1155,7 @@
   function renderManifest() {
     var host = $('dz-manifest');
     if (!S.unit || !S.draft) {
-      host.innerHTML = '<div class="dz-empty">选择插件后在这里编辑 plugin.json</div>';
+      host.innerHTML = '<div class="dz-empty">打开工程后在这里编辑 plugin.json</div>';
       return;
     }
     var d = S.draft;
@@ -1323,7 +1410,7 @@
   }
 
   function activeUnitOk() {
-    if (!S.unit) { say('先选择一个插件', true); return false; }
+    if (!S.unit) { say('先打开一个工程', true); return false; }
     return true;
   }
 
@@ -1424,7 +1511,7 @@
       ['契约包', (i.pkgs || []).join('、') || '—']
     ];
     if (i.err) rows.push(['索引错误', i.err]);
-    if (S.state.boot_error) rows.push(['示例工作区', S.state.boot_error]);
+    if (S.state.boot_error) rows.push(['示例工程', S.state.boot_error]);
     host.innerHTML = rows.map(function (r) {
       return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1] || '—') + '</dd>';
     }).join('');
@@ -1505,18 +1592,6 @@
     });
   }
 
-  function removeUnit(id) {
-    ask('删除插件 ' + id, [{ key: 'confirm', label: '输入插件标识确认删除（目录会一起删掉）', placeholder: id }]).then(function (v) {
-      if (!v || v.confirm !== id) return;
-      api('/units?ws=' + enc(S.ws) + '&unit=' + enc(id) + '&confirm=' + enc(id), { method: 'DELETE' })
-        .then(function () {
-          if (S.unit === id) { S.unit = ''; S.tabs = []; S.active = ''; }
-          return refresh(true);
-        })
-        .catch(function (e) { say(e.message, true); });
-    });
-  }
-
   function removeFile(path) {
     ask('删除文件 ' + path, [{ key: 'ok', label: '输入文件名确认删除', placeholder: path.split('/').pop() }]).then(function (v) {
       if (!v || v.ok.trim() !== path.split('/').pop()) return;
@@ -1554,36 +1629,19 @@
 
   function bindUI() {
     $('dz-ws').addEventListener('change', function (ev) {
-      var id = ev.target.value;
-      if (!id) { closeWorkspace(); return; }
-      openWorkspace(id);
+      var key = ev.target.value;
+      if (!key) { closeWorkspace(); return; }
+      openProject(key);
     });
 
-    $('dz-ws-new').addEventListener('click', newWorkspace);
-    $('dz-ws-open').addEventListener('click', openWorkspaceDir);
+    $('dz-ws-new').addEventListener('click', newProject);
+    $('dz-ws-open').addEventListener('click', openProjectDir);
     $('dz-ws-close').addEventListener('click', closeWorkspace);
-    $('dz-start-new').addEventListener('click', newWorkspace);
-    $('dz-start-open').addEventListener('click', openWorkspaceDir);
-
-    $('dz-unit-new').addEventListener('click', function () {
-      if (!S.ws) { say('先新建一个工作区', true); return; }
-      var types = (S.state && S.state.types) || [];
-      ask('新建插件', [
-        { key: 'type', label: '类型', type: 'select', options: types.map(function (t) { return { value: t.id, label: t.label }; }) },
-        { key: 'kind', label: '形态（页面类型忽略）', type: 'select', options: [{ value: 'oneshot', label: '一次性' }, { value: 'service', label: '常驻' }] },
-        { key: 'id', label: '标识（同时作为目录名）', placeholder: 'hello-world' },
-        { key: 'name', label: '名称', placeholder: '你好世界' }
-      ]).then(function (v) {
-        if (!v) return;
-        if (!v.id.trim()) { say('插件标识不能为空', true); return; }
-        post('/units', { ws: S.ws, type: v.type, kind: v.kind, id: v.id.trim(), name: v.name.trim() })
-          .then(function () { S.unit = v.id.trim(); S.tabs = []; refresh(true); })
-          .catch(function (e) { say(e.message, true); });
-      });
-    });
+    $('dz-start-new').addEventListener('click', newProject);
+    $('dz-start-open').addEventListener('click', openProjectDir);
 
     $('dz-file-new').addEventListener('click', function () {
-      if (!S.unit) { say('先选择一个插件', true); return; }
+      if (!S.unit) { say('先打开一个工程', true); return; }
       ask('新建文件', [{ key: 'path', label: '相对路径', placeholder: 'internal/util.go' }]).then(function (v) {
         if (!v || !v.path.trim()) return;
         post('/file', { ws: S.ws, unit: S.unit, op: 'new', path: v.path.trim() })
@@ -1592,11 +1650,9 @@
       });
     });
 
-    $('dz-refresh').addEventListener('click', function () { refresh(true); });
-    bindFold('dz-rail-fold', 'units-folded', '插件栏');
+    $('dz-save').addEventListener('click', function () { saveActive(false); });
     bindFold('dz-tree-fold', 'tree-folded', '文件栏');
     bindFold('dz-side-fold', 'side-folded', '右侧面板', true);
-    $('dz-save').addEventListener('click', saveActive);
     $('dz-issue-btn').addEventListener('click', function () { showPanel('problems'); });
     $('dz-build').addEventListener('click', doBuild);
     $('dz-package').addEventListener('click', doPackage);
@@ -1612,6 +1668,11 @@
     });
 
     window.addEventListener('resize', closeCompletion);
+    // 外部工具（编辑器 / git / 脚本）改了磁盘时，切回窗口就问一句用哪份。
+    window.addEventListener('focus', function () { checkDisk(); });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) checkDisk();
+    });
   }
 
   // ---------- 启动 ----------
@@ -1620,6 +1681,6 @@
   bindEditor();
   refresh(false).then(function () {
     renderProbeOps();
-    if (S.state && S.state.boot_error) say('示例工作区创建失败: ' + S.state.boot_error, true);
+    if (S.state && S.state.boot_error) say('示例工程创建失败: ' + S.state.boot_error, true);
   });
 })();

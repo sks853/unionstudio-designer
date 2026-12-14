@@ -2,40 +2,28 @@
 
 <div class="dz" id="page-designer">
   <div class="dz-bar">
-    <label class="dz-lbl" for="dz-ws">工作区</label>
-    <select id="dz-ws" class="dz-sel" aria-label="工作区"></select>
-    <button type="button" class="mini ghost" id="dz-ws-new">新建</button>
-    <button type="button" class="mini ghost" id="dz-ws-open">打开目录</button>
+    <label class="dz-lbl" for="dz-ws" id="dz-ws-lbl">工程</label>
+    <select id="dz-ws" class="dz-sel" aria-label="切换最近工程"></select>
+    <button type="button" class="mini ghost" id="dz-ws-new">新建工程</button>
+    <button type="button" class="mini ghost" id="dz-ws-open">打开工程</button>
     <button type="button" class="mini ghost" id="dz-ws-close">关闭</button>
     <span class="dz-sep"></span>
     <span class="dz-env" id="dz-env">-</span>
     <span class="dz-grow"></span>
-    <button type="button" class="mini ghost" id="dz-refresh">刷新</button>
   </div>
 
   <section class="dz-start" id="dz-start" hidden>
     <div class="dz-start-head">
-      <span class="dz-start-title">插件工作区</span>
-      <span class="dz-start-sub">每个工作区放若干个插件工程；打开一个再开始编辑。</span>
+      <span class="dz-start-title">工程</span>
       <span class="dz-grow"></span>
-      <button type="button" class="mini primary" id="dz-start-new">新建工作区</button>
-      <button type="button" class="mini ghost" id="dz-start-open">打开目录</button>
+      <button type="button" class="mini primary" id="dz-start-new">新建工程</button>
+      <button type="button" class="mini ghost" id="dz-start-open">打开工程</button>
+      <span class="dz-start-sub">一个工程就是一个插件；打开历史工程，或者新建一个。</span>
     </div>
     <div class="dz-start-list" id="dz-start-list"></div>
   </section>
 
   <div class="dz-grid" id="dz-grid" hidden>
-    <aside class="dz-rail" id="dz-rail">
-      <div class="dz-rail-head">
-        <span class="dz-rail-title">插件</span>
-        <span class="dz-grow"></span>
-        <button type="button" class="dz-fold" id="dz-unit-new" title="新建插件">＋</button>
-        <button type="button" class="dz-fold" id="dz-rail-fold" title="收起插件栏" aria-expanded="true">‹</button>
-      </div>
-      <div class="dz-units" id="dz-units"></div>
-      <div class="dz-rail-foot" id="dz-ws-meta"></div>
-    </aside>
-
     <section class="dz-tree" id="dz-tree-pane">
       <div class="dz-tree-head">
         <span class="dz-tree-title" id="dz-tree-title">文件</span>
