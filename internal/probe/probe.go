@@ -63,6 +63,9 @@ type Options struct {
 
 const maxLine = 16 << 20
 
+// productName 联调时代入的产品身份，与设计器在正式平台里的名字保持一致。
+const productName = "插件设计器"
+
 // EnvFor 按平台规则拼出环境变量，并准备好四个目录与共享配置文件。
 func EnvFor(o Options) ([]string, error) {
 	dirs := map[string]string{
@@ -107,6 +110,10 @@ func EnvFor(o Options) ([]string, error) {
 		plugin.EnvSharedDir+"="+dirs["shared"],
 		plugin.EnvConfigFile+"="+cfgPath,
 		plugin.EnvPluginsDir+"="+dirs["pool"],
+		// 设计器只有中文：联调也钉死中文，插件拿到的语言与它在正式平台里一致，
+		// 不会出现"设计器里是中文、装到平台上变英文"这种只在联调里看不见的差异。
+		plugin.EnvLang+"=zh",
+		plugin.EnvProduct+"="+productName,
 	)
 	names := make([]string, 0, len(o.Ports))
 	for name := range o.Ports {
@@ -419,6 +426,8 @@ func answerHost(id, method string, reply func(id, method string, ok bool, result
 		reply(id, method, true, map[string]any{}, "", "")
 	case "plugin.set_enabled", "plugin.remove":
 		reply(id, method, false, nil, "FORBIDDEN", "联调器不允许改其它插件的启停")
+	case "i18n.get":
+		reply(id, method, true, map[string]any{"lang": "zh", "languages": []string{"zh"}}, "", "")
 	default:
 		reply(id, method, false, nil, "UNSUPPORTED", "联调器没有实现宿主方法 "+method)
 	}
