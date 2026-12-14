@@ -413,17 +413,29 @@
     ok.onclick = function () { close(); browseProjectDir(); };
   }
 
+  // 当前打开工程在磁盘上的绝对目录；没打开工程时为空。
+  function openedProjectDir() {
+    var list = projects();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].ws === S.ws && list[i].unit === S.unit) return list[i].path;
+    }
+    return '';
+  }
+
   // browseProjectDir 用平台的文件系统选择器挑目录，不再让用户在弹窗里手打路径。
   function browseProjectDir() {
     if (!window.USPicker || !window.USPicker.pickDir) {
       say('当前页面没有目录浏览器，无法选择文件夹', true);
       return;
     }
+    var base = (S.state && S.state.root) ? S.state.root + '\\projects' : '';
     window.USPicker.pickDir({
       target: 'local',
       title: '选择插件工程目录',
       fsUrl: '/api/designer/fs',
-      start: (S.state && S.state.root) ? S.state.root + '\\projects' : ''
+      // 起点是工程仓；「主目录」按钮认已打开的工程，没开工程才回到工程仓。
+      start: base,
+      home: openedProjectDir() || base
     }).then(function (res) {
       if (!res || !res.paths || !res.paths.length) return;
       openPath(res.paths[0]);

@@ -28,6 +28,9 @@ func (m *Module) handleFS(w http.ResponseWriter, r *http.Request) {
 		Ext:      splitExt(q.Get("ext")),
 		Limit:    limit,
 		ShowHide: q.Get("hidden") == "1",
+		// 设计器的家是自己的运行根：工程都在 <根>/projects 下，
+		// 选择器第一次打开时不该落进当前用户的主目录。
+		Home: m.opts.Root,
 	})
 	if err != nil {
 		fail(w, http.StatusBadRequest, "fs_list_failed", err.Error())
