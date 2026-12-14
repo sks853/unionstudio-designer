@@ -221,14 +221,6 @@
     sel.innerHTML = opts;
     sel.disabled = !list.length;
     $('dz-ws-close').disabled = !S.ws;
-    var env = [];
-    if (S.state) {
-      env.push('US ' + (S.state.us_root || '未找到'));
-      env.push('Go ' + (S.state.go || '未检测'));
-      if (S.state.index && S.state.index.stats) env.push('索引 ' + (S.state.index.stats.types || 0) + ' 类型');
-    }
-    $('dz-env').textContent = env.join('  ·  ');
-    $('dz-env').title = env.join('\n');
   }
 
   // 开始页：未打开工程时代替工作台。
@@ -1879,6 +1871,28 @@
     $('dz-package').addEventListener('click', doPackage);
     $('dz-install').addEventListener('click', doInstall);
     $('dz-probe-run').addEventListener('click', runProbe);
+
+    // 顶栏「环境」：按需展开的详情面板，默认收起，不占编辑区。
+    var envPop = $('dz-env-pop'), envToggle = $('dz-env-toggle');
+    function setEnvPop(open) {
+      if (!envPop || !envToggle) return;
+      envPop.hidden = !open;
+      envToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      envToggle.classList.toggle('on', !!open);
+    }
+    envToggle.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      setEnvPop(envPop.hidden);
+    });
+    $('dz-env-close').addEventListener('click', function () { setEnvPop(false); });
+    document.addEventListener('click', function (ev) {
+      if (envPop.hidden) return;
+      if (envPop.contains(ev.target) || envToggle.contains(ev.target)) return;
+      setEnvPop(false);
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && !envPop.hidden) setEnvPop(false);
+    });
 
     document.querySelectorAll('#dz-ptabs button[data-p]').forEach(function (b) {
       b.addEventListener('click', function () {

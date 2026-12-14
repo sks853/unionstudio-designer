@@ -8,7 +8,17 @@
     <button type="button" class="mini ghost" id="dz-ws-open">打开工程</button>
     <button type="button" class="mini ghost" id="dz-ws-close">关闭</button>
     <span class="dz-sep"></span>
-    <span class="dz-env" id="dz-env">-</span>
+    <div class="dz-envbar">
+      <button type="button" class="mini ghost dz-env-toggle" id="dz-env-toggle" aria-expanded="false" aria-controls="dz-env-pop" title="构建环境与索引信息">环境 <span class="dz-caret">▾</span></button>
+      <div class="dz-env-pop" id="dz-env-pop" hidden>
+        <div class="dz-env-head">
+          <span>构建环境</span>
+          <span class="dz-grow"></span>
+          <button type="button" class="dz-pop-x" id="dz-env-close" title="收起">×</button>
+        </div>
+        <dl class="dz-kv" id="dz-env-panel"></dl>
+      </div>
+    </div>
     <span class="dz-grow"></span>
   </div>
 
@@ -61,7 +71,6 @@
         <button type="button" data-p="build">构建</button>
         <button type="button" data-p="run">运行</button>
         <button type="button" data-p="probe">联调</button>
-        <button type="button" data-p="env">环境</button>
         <span class="dz-grow"></span>
         <button type="button" class="dz-fold" id="dz-side-fold" title="收起右侧面板" aria-expanded="true">›</button>
       </div>
@@ -119,10 +128,6 @@
             </div>
           </div>
           <div class="dz-trace" id="dz-trace"></div>
-        </div>
-
-        <div class="dz-panel" data-panel="env" hidden>
-          <dl class="dz-kv" id="dz-env-panel"></dl>
         </div>
       </div>
     </aside>

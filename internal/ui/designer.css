@@ -22,7 +22,23 @@
 .dz-lbl { font-size: 11px; color: var(--dim); margin: 0; }
 .dz-sel { width: auto; min-width: 180px; max-width: 320px; padding: 5px 8px; font-size: 12px; }
 .dz-sep { width: 1px; height: 18px; background: var(--line2); margin: 0 2px; }
-.dz-env { font-family: var(--mono); font-size: 11px; color: var(--dim2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dz-envbar { position: relative; }
+.dz-env-toggle.on { color: var(--txt); border-color: var(--line3); }
+.dz-caret { display: inline-block; font-size: 9px; color: var(--dim2); margin-left: 2px; transition: transform .15s; }
+.dz-env-toggle.on .dz-caret { transform: rotate(180deg); }
+.dz-env-pop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+  width: min(560px, 78vw); padding: 10px 12px;
+  background: var(--panel); border: 1px solid var(--line3); border-radius: var(--radius);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .45);
+}
+.dz-env-head {
+  display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--dim);
+  padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--line);
+}
+.dz-pop-x { border: 0; background: transparent; color: var(--dim2); font-size: 14px; line-height: 1; padding: 0 2px; cursor: pointer; }
+.dz-pop-x:hover { color: var(--txt); }
+.dz-env-pop .dz-kv { grid-template-columns: 96px 1fr; }
 .dz-grow { flex: 1; }
 
 /* ---------- 三栏：文件 / 编辑器 / 右侧面板 ---------- */
