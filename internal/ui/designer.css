@@ -224,6 +224,11 @@
   background: #fff;
 }
 .dz-run-locs { display: flex; flex-direction: column; gap: 4px; }
+
+.dz-probe-hint { font-size: 10.5px; line-height: 1.6; color: var(--dim2); }
+.dz-probe-sum { font-family: var(--mono); font-size: 10.5px; color: var(--dim2); }
+.dz-probe-sum.ok { color: var(--ok, #59c37a); }
+.dz-probe-sum.fail { color: var(--err); }
 .dz-run-locs button {
   text-align: left; border: 1px solid var(--line2); background: transparent; color: var(--dim);
   font-family: var(--mono); font-size: 10.5px; padding: 4px 8px; border-radius: 5px;

@@ -198,7 +198,7 @@
       for (var j = 0; j < us.length; j++) if (us[j].id === id) S.unitView = us[j];
     }
     return Promise.all([
-      api(unitUrl('/tree')).then(function (d) { S.tree = d.entries || []; }),
+      api(unitUrl('/tree')).then(function (d) { S.tree = sourceEntries(d.entries); }),
       loadManifest()
     ]).then(function () {
       S.collapsed = {};
@@ -442,8 +442,13 @@
   async function reloadTree() {
     if (!S.unit) return;
     var d = await api(unitUrl('/tree'));
-    S.tree = d.entries || [];
+    S.tree = sourceEntries(d.entries);
     renderTree();
+  }
+
+  // sourceEntries 只列源码：exe / zip 是构建产物，不混在工程树里。
+  function sourceEntries(list) {
+    return (list || []).filter(function (e) { return !/\.(exe|zip)$/i.test(e.path || e.name || ''); });
   }
 
   // ---------- 标签与编辑器 ----------
@@ -1154,6 +1159,7 @@
       S.draft = JSON.parse(JSON.stringify(d.manifest || defaultManifest()));
       normalizeDraft();
       renderManifest();
+      renderProbeOps();
       // 问题列表要跟着清单刷新：构建成功后 entry 已存在，旧的“还没构建”必须消失。
       S.issues = d.issues || [];
       renderIssues();
@@ -1560,16 +1566,28 @@
     if (!activeUnitOk()) return;
     var op = ($('dz-op').value || '').trim() || 'describe';
     var args = ($('dz-args').value || '').trim();
+    var sum = $('dz-probe-sum');
+    sum.textContent = '';
+    sum.className = 'dz-probe-sum';
     $('dz-trace').innerHTML = '<div class="dz-empty">运行中…</div>';
     post('/probe', {
       ws: S.ws, unit: S.unit, op: op, args: args,
       bad_cookie: $('dz-badcookie').checked
     }).then(function (res) {
-      if (res.result) renderTrace(res.result);
-      else {
+      var r = res.result;
+      if (r) {
+        renderTrace(r);
+        var bits = [(res.ok ? '通过' : '未通过')];
+        if (r.ms) bits.push('耗时 ' + r.ms + ' ms');
+        bits.push('退出码 ' + r.exit_code);
+        bits.push(r.handshake_ok ? '握手正常' : '握手失败');
+        if (r.bad_cookie) bits.push('非法 cookie 已拒绝');
+        sum.textContent = bits.join(' · ');
+        sum.className = 'dz-probe-sum ' + (res.ok ? 'ok' : 'fail');
+      } else {
         $('dz-trace').innerHTML = '<div class="dz-empty" style="color:var(--err)">' + esc(res.error || '没有结果') + '</div>';
       }
-      say(res.ok ? '联调通过' : '联调未通过', !res.ok);
+      say(res.ok ? '调用通过' : '调用未通过', !res.ok);
     }).catch(function (e) {
       $('dz-trace').innerHTML = '<div class="dz-empty" style="color:var(--err)">' + esc(e.message) + '</div>';
     });
@@ -1643,7 +1661,7 @@
       var kind = mf.kind || 'oneshot';
       log.textContent = lines.length ? lines.join('\n')
         : (res.running
-          ? (kind === 'service' ? '（还没有输出）' : '（一次性插件没有 Web 页面：用「联调」发一帧看响应）')
+          ? (kind === 'service' ? '（还没有输出）' : '（一次性插件没有 Web 页面：用「调用」发一帧看响应）')
           : '（还没有输出）');
       log.scrollTop = log.scrollHeight;
     }
@@ -1909,20 +1927,22 @@
 
   function renderProbeOps() {
     var ops = ['describe'];
-    var extra = [];
+    var caps = [];
     if (S.manifest) {
-      (S.manifest.ops || []).forEach(function (o) { extra.push(o); });
+      (S.manifest.ops || []).forEach(function (o) { if (o) ops.push(o); });
       if (S.manifest.manifest && S.manifest.manifest.capabilities) {
-        S.manifest.manifest.capabilities.forEach(function (c) { extra.push(c); });
+        S.manifest.manifest.capabilities.forEach(function (c) { if (c) caps.push(c); });
       }
     }
-    extra.forEach(function (o) { if (ops.indexOf(o) < 0) ops.push(o); });
-    $('dz-ops').innerHTML = ops.map(function (o) { return '<option value="' + esc(o) + '">'; }).join('');
-    if (!$('dz-op').value) {
-      // 默认发一个插件真能处理的操作：有声明能力就取第一个，没有再退回 describe。
-      var caps = (S.manifest && S.manifest.manifest && S.manifest.manifest.capabilities) || [];
-      $('dz-op').value = caps.length ? caps[0] : ops[0];
-    }
+    caps.forEach(function (o) { if (ops.indexOf(o) < 0) ops.push(o); });
+    var sel = $('dz-op');
+    var prev = sel.value;
+    sel.innerHTML = ops.map(function (o) {
+      return '<option value="' + esc(o) + '">' + esc(o) + '</option>';
+    }).join('');
+    // 默认发一个插件真能处理的操作：有声明能力就取第一个，没有再退回 describe。
+    if (prev && ops.indexOf(prev) >= 0) sel.value = prev;
+    else sel.value = caps.length ? caps[0] : ops[0];
   }
 
   // ---------- 面板切换 ----------

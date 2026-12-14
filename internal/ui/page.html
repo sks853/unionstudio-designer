@@ -71,7 +71,7 @@
         <button type="button" data-p="build">构建</button>
         <button type="button" data-p="run">运行</button>
         <button type="button" data-p="debug">调试</button>
-        <button type="button" data-p="probe">联调</button>
+        <button type="button" data-p="probe">调用</button>
         <span class="dz-grow"></span>
         <button type="button" class="dz-fold" id="dz-side-fold" title="收起右侧面板" aria-expanded="true">›</button>
       </div>
@@ -137,21 +137,22 @@
         </div>
 
         <div class="dz-panel" data-panel="probe" hidden>
+          <div class="dz-probe-hint">模拟平台给插件发一帧请求，看握手、响应与退出码；不需要安装到平台。</div>
           <div class="dz-form">
             <div class="dz-field">
-              <label for="dz-op">操作</label>
-              <input id="dz-op" list="dz-ops" placeholder="选择或输入操作名">
-              <datalist id="dz-ops"></datalist>
+              <label for="dz-op">操作（op）</label>
+              <select id="dz-op"></select>
             </div>
             <div class="dz-field">
-              <label for="dz-args">参数（JSON）</label>
-              <textarea id="dz-args" rows="2" placeholder='{"hello":"world"}'></textarea>
+              <label for="dz-args">参数（JSON，原样作为 data 传给插件）</label>
+              <textarea id="dz-args" rows="3" placeholder='{"hello":"world"}'></textarea>
             </div>
             <label class="chk"><input type="checkbox" id="dz-badcookie"><span>非法 cookie（验证拒绝路径）</span></label>
             <div class="dz-actions">
               <button type="button" class="mini primary" id="dz-probe-run">发送一帧</button>
             </div>
           </div>
+          <div class="dz-probe-sum" id="dz-probe-sum"></div>
           <div class="dz-trace" id="dz-trace"></div>
         </div>
       </div>
