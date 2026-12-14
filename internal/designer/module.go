@@ -19,6 +19,7 @@ import (
 
 	"unionstudio/platform/plugin/buildx"
 	"unionstudiodesigner/internal/codeintel"
+	"unionstudiodesigner/internal/debugger"
 	"unionstudiodesigner/internal/preview"
 	"unionstudiodesigner/internal/scaffold"
 	"unionstudiodesigner/internal/workspace"
@@ -49,6 +50,7 @@ type Module struct {
 	run   *buildx.Runner
 	cli   *buildx.Client
 	pv    *preview.Manager
+	dbg   *debugger.Manager
 
 	mu       sync.Mutex
 	goVer    string
@@ -67,6 +69,8 @@ func New(opts Options) (*Module, error) {
 		return nil, err
 	}
 	idx := codeintel.Build(opts.USRoot)
+	// 上次退出时若被强杀，调试副本可能留着；开机清一次，清不掉也不影响启动。
+	_ = os.RemoveAll(filepath.Join(opts.Root, ".designer", "debug"))
 	m := &Module{
 		opts:  opts,
 		store: store,
@@ -74,6 +78,7 @@ func New(opts Options) (*Module, error) {
 		run:   &buildx.Runner{GoBin: opts.GoBin},
 		cli:   buildx.NewClient(opts.SelfAdmin),
 		pv:    preview.NewManager(),
+		dbg:   debugger.NewManager(),
 	}
 	if len(store.List()) == 0 {
 		if err := m.bootstrap(); err != nil {
@@ -91,6 +96,9 @@ func (m *Module) Name() string { return "designer" }
 func (m *Module) Close() error {
 	if m.pv != nil {
 		m.pv.StopAll()
+	}
+	if m.dbg != nil {
+		m.dbg.StopAll()
 	}
 	return nil
 }
@@ -124,6 +132,9 @@ func (m *Module) Routes() []platform.Route {
 		{Method: "GET", Pattern: "/api/designer/run", Handler: m.handleRunGet},
 		{Method: "POST", Pattern: "/api/designer/run", Handler: m.handleRunStart},
 		{Method: "POST", Pattern: "/api/designer/run/stop", Handler: m.handleRunStop},
+		{Method: "POST", Pattern: "/api/designer/debug", Handler: m.handleDebugStart},
+		{Method: "GET", Pattern: "/api/designer/debug", Handler: m.handleDebugState},
+		{Method: "POST", Pattern: "/api/designer/debug/action", Handler: m.handleDebugAction},
 		{Pattern: "/designer/preview/{ws}/{unit}/{rest...}", Handler: m.handlePreviewProxy},
 		{Method: "GET", Pattern: "/designer/assets/{name}", Handler: m.handleAsset},
 	}

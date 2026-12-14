@@ -30,6 +30,10 @@
     busy: false,
     run: null,
     runTimer: null,
+    dbg: null,
+    dbgTimer: null,
+    bps: {},
+    dbgStopKey: '',
     saveTimer: null,
     manifestTimer: null
   };
@@ -153,9 +157,11 @@
 
       var keepIt = booted && keep && S.ws && S.unit && projectOf(S.ws, S.unit);
       if (!keepIt) {
+        stopRunPoll(); stopDebugPoll();
         S.ws = ''; S.unit = ''; S.unitView = null;
         S.tree = []; S.tabs = []; S.active = '';
         S.manifest = null; S.draft = null;
+        S.dbg = null; S.bps = {};
       }
       booted = true;
 
@@ -179,6 +185,10 @@
 
   function selectUnit(id, firstLoad) {
     stopRunPoll();
+    stopDebugPoll();
+    S.dbg = null;
+    S.dbgStopKey = '';
+    S.bps = {};
     S.unit = id;
     S.unitView = null;
     var refs = (S.state && S.state.workspaces) || [];
@@ -767,8 +777,15 @@
       else if (!cur) marks[it.line] = 'warn';
     });
     var out = [];
+    var t = activeTab();
+    var mine = (t && S.bps[t.path]) || [];
+    var cur = (S.dbg && S.dbg.status === 'stopped' && S.dbg.frames && S.dbg.frames[0] && t && S.dbg.frames[0].path === t.path)
+      ? S.dbg.frames[0].line : 0;
     for (var i = 1; i <= lines; i++) {
-      out.push('<span class="ln ' + (marks[i] || '') + '">' + i + '</span>');
+      var cls = marks[i] || '';
+      if (mine.indexOf(i) >= 0) cls += ' bp';
+      if (i === cur) cls += ' cur';
+      out.push('<span class="ln ' + cls.trim() + '" data-line="' + i + '">' + i + '</span>');
     }
     var g = $('dz-gutter');
     g.innerHTML = out.join('');
@@ -1698,6 +1715,168 @@
     }).catch(function (e) { say(e.message, true); });
   }
 
+  // stopEverything：「停止」按钮同时收掉预览与调试，不要求用户先想是哪个在跑。
+  function stopEverything() {
+    var jobs = [];
+    if (S.dbg && ['starting', 'running', 'stopped'].indexOf(S.dbg.status) >= 0) jobs.push(debugAction('stop'));
+    jobs.push(doStopRun());
+    return Promise.all(jobs).then(function () { stopDebugPoll(); });
+  }
+
+  // ---------- 调试（断点 / 单步 / 调用栈 / 变量） ----------
+
+  function debugBps() {
+    var out = {};
+    Object.keys(S.bps).forEach(function (p) {
+      if (S.bps[p] && S.bps[p].length) out[p] = S.bps[p].slice().sort(function (a, b) { return a - b; });
+    });
+    return out;
+  }
+
+  function toggleBreakpoint(path, line) {
+    if (!path || !line) return;
+    var list = S.bps[path] || [];
+    var i = list.indexOf(line);
+    if (i >= 0) list.splice(i, 1); else list.push(line);
+    if (list.length) S.bps[path] = list; else delete S.bps[path];
+    renderGutter();
+  }
+
+  function stopDebugPoll() {
+    if (S.dbgTimer) { clearInterval(S.dbgTimer); S.dbgTimer = null; }
+  }
+
+  function startDebugPoll() {
+    stopDebugPoll();
+    S.dbgTimer = setInterval(function () {
+      if (!S.unit) { stopDebugPoll(); return; }
+      api('/debug?ws=' + enc(S.ws) + '&unit=' + enc(S.unit)).then(function (d) {
+        renderDebug(d.debug);
+        if (!d.debug || d.debug.status === 'idle' || d.debug.status === 'exited' || d.debug.status === 'failed') stopDebugPoll();
+      }).catch(function () { stopDebugPoll(); });
+    }, 800);
+  }
+
+  function refreshDebug() {
+    if (!S.unit) { renderDebug(null); return Promise.resolve(); }
+    return api('/debug?ws=' + enc(S.ws) + '&unit=' + enc(S.unit)).then(function (d) {
+      renderDebug(d.debug);
+      var st = d.debug && d.debug.status;
+      if (st && st !== 'idle' && st !== 'exited' && st !== 'failed') startDebugPoll();
+    }).catch(function () { renderDebug(null); });
+  }
+
+  // doDebug：与「运行」分开——调试跑的是沙箱副本，带断点、调用栈与变量。
+  function doDebug() {
+    if (!activeUnitOk()) return Promise.resolve();
+    showPanel('debug');
+    // 已经在调试或正在起：连点不该把现场冲掉，只把面板亮出来。
+    if (S.dbg && ['starting', 'running', 'stopped'].indexOf(S.dbg.status) >= 0) {
+      return refreshDebug();
+    }
+    $('dz-dbg-state').textContent = '构建调试副本…';
+    return flushManifest().then(function () { return flushSave(); }).then(function () {
+      var op = ($('dz-op') && $('dz-op').value || 'echo').trim();
+      var args = ($('dz-args') && $('dz-args').value || '').trim();
+      return post('/debug', {
+        ws: S.ws, unit: S.unit, breakpoints: debugBps(), op: op, args: args
+      });
+    }).then(function (res) {
+      if (!res) return;
+      if (!res.ok) {
+        $('dz-dbg-state').textContent = '调试没起来';
+        say(res.error || '调试没起来', true);
+        return;
+      }
+      renderDebug(res.debug);
+      startDebugPoll();
+    }).catch(function (e) { say(e.message, true); });
+  }
+
+  function debugAction(name) {
+    if (!S.unit) { say('先打开一个工程', true); return Promise.resolve(); }
+    return post('/debug/action', { ws: S.ws, unit: S.unit, action: name }).then(function (res) {
+      if (res && res.debug) renderDebug(res.debug);
+      if (res && !res.ok) say(res.error || '操作没生效', true);
+      if (name === 'stop') stopDebugPoll();
+    }).catch(function (e) { say(e.message, true); });
+  }
+
+  function renderDebug(res) {
+    S.dbg = res || null;
+    var label = $('dz-dbg-state');
+    if (!label) return;
+    var st = (res && res.status) || 'idle';
+    var texts = {
+      idle: '未在调试', starting: '启动中…', running: '运行中',
+      stopped: '已暂停', exited: '已退出', failed: '失败'
+    };
+    var cur = (res && res.frames && res.frames[0]) || null;
+    var text = texts[st] || st;
+    if (st === 'stopped') {
+      var why = res.reason === 'breakpoint' ? '断点' : (res.reason === 'step' ? '单步' : (res.reason || '暂停'));
+      text = '已暂停 · ' + why + (cur ? ' · ' + cur.path + ':' + cur.line : '');
+    }
+    if (res && res.error && st !== 'running') text += ' · ' + res.error;
+    label.textContent = text;
+    label.className = 'dz-dbg-state ' + st;
+    if (st === 'failed' || st === 'exited') stopDebugPoll();
+
+    var btns = {
+      'dz-dbg-continue': st === 'stopped',
+      'dz-dbg-next': st === 'stopped',
+      'dz-dbg-in': st === 'stopped',
+      'dz-dbg-stepout': st === 'stopped',
+      'dz-dbg-stop': st === 'stopped' || st === 'running' || st === 'starting'
+    };
+    Object.keys(btns).forEach(function (id) {
+      var b = $(id); if (b) b.disabled = !btns[id];
+    });
+
+    var stack = $('dz-dbg-stack');
+    if (stack) {
+      var frames = (res && res.frames) || [];
+      stack.innerHTML = frames.length ? frames.map(function (f, i) {
+        var where = f.path ? f.path + ':' + f.line : f.name;
+        return '<button type="button" class="dz-dbg-frame' + (i === 0 ? ' on' : '') + '" data-frame="' + i + '" title="' + esc(where) + '">' +
+          '<b>' + esc(f.name) + '</b><span>' + esc(where) + '</span></button>';
+      }).join('') : '<div class="dz-empty">没有调用栈</div>';
+      stack.querySelectorAll('[data-frame]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var f = frames[Number(b.dataset.frame)];
+          if (f && f.path) jumpTo(f.path, f.line, 1);
+        });
+      });
+    }
+
+    var vars = $('dz-dbg-vars');
+    if (vars) {
+      var list = (res && res.vars) || [];
+      vars.innerHTML = list.length ? list.map(function (v) {
+        return '<div class="dz-var"><b title="' + esc(v.name) + '">' + esc(v.name) + '</b><span title="' + esc(v.value) + '">' + esc(v.value) + '</span>' +
+          (v.type ? '<i>' + esc(v.type) + '</i>' : '') + '</div>';
+      }).join('') : '<div class="dz-empty">没有变量</div>';
+    }
+
+    var out = $('dz-dbg-log');
+    if (out) {
+      var lines = (res && res.output) || [];
+      out.textContent = lines.length ? lines.join('\n') : '（还没有输出）';
+      out.scrollTop = out.scrollHeight;
+    }
+
+    if (st === 'stopped' && cur && cur.path) {
+      var key = cur.path + ':' + cur.line;
+      if (S.dbgStopKey !== key) {
+        S.dbgStopKey = key;
+        jumpTo(cur.path, cur.line, 1);
+      }
+    } else {
+      S.dbgStopKey = '';
+    }
+    renderGutter();
+  }
+
   // ---------- 环境 ----------
 
   function renderEnvPanel() {
@@ -1739,7 +1918,11 @@
     }
     extra.forEach(function (o) { if (ops.indexOf(o) < 0) ops.push(o); });
     $('dz-ops').innerHTML = ops.map(function (o) { return '<option value="' + esc(o) + '">'; }).join('');
-    if (!$('dz-op').value) $('dz-op').value = 'describe';
+    if (!$('dz-op').value) {
+      // 默认发一个插件真能处理的操作：有声明能力就取第一个，没有再退回 describe。
+      var caps = (S.manifest && S.manifest.manifest && S.manifest.manifest.capabilities) || [];
+      $('dz-op').value = caps.length ? caps[0] : ops[0];
+    }
   }
 
   // ---------- 面板切换 ----------
@@ -1856,11 +2039,24 @@
     });
 
     $('dz-run').addEventListener('click', function () { doRun(false); });
-    $('dz-debug').addEventListener('click', function () { doRun(true); });
-    $('dz-stop').addEventListener('click', doStopRun);
+    $('dz-debug').addEventListener('click', doDebug);
+    $('dz-stop').addEventListener('click', stopEverything);
     $('dz-run-panel').addEventListener('click', function () { doRun(false); });
-    $('dz-debug-panel').addEventListener('click', function () { doRun(true); });
-    $('dz-stop-panel').addEventListener('click', doStopRun);
+    $('dz-debug-panel').addEventListener('click', doDebug);
+    $('dz-stop-panel').addEventListener('click', stopEverything);
+    $('dz-dbg-start').addEventListener('click', doDebug);
+    $('dz-dbg-continue').addEventListener('click', function () { debugAction('continue'); });
+    $('dz-dbg-next').addEventListener('click', function () { debugAction('next'); });
+    $('dz-dbg-in').addEventListener('click', function () { debugAction('step'); });
+    $('dz-dbg-stepout').addEventListener('click', function () { debugAction('out'); });
+    $('dz-dbg-stop').addEventListener('click', function () { debugAction('stop'); });
+    // 行号点一下就是断点：IDE 里最常用的一次点击，不该藏在菜单里。
+    $('dz-gutter').addEventListener('click', function (ev) {
+      var ln = ev.target.closest('.ln');
+      var t = activeTab();
+      if (!ln || !t) return;
+      toggleBreakpoint(t.path, Number(ln.dataset.line));
+    });
     $('dz-run-reload').addEventListener('click', function () {
       var f = $('dz-run-frame');
       if (f && f.src) { f.src = f.src.split('#')[0]; }
@@ -1905,6 +2101,7 @@
         if (b.dataset.p === 'manifest') renderManifest();
         if (b.dataset.p === 'probe') renderProbeOps();
         if (b.dataset.p === 'run') refreshRun();
+        if (b.dataset.p === 'debug') refreshDebug();
       });
     });
 

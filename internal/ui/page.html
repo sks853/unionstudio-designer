@@ -70,6 +70,7 @@
         <button type="button" data-p="problems">问题</button>
         <button type="button" data-p="build">构建</button>
         <button type="button" data-p="run">运行</button>
+        <button type="button" data-p="debug">调试</button>
         <button type="button" data-p="probe">联调</button>
         <span class="dz-grow"></span>
         <button type="button" class="dz-fold" id="dz-side-fold" title="收起右侧面板" aria-expanded="true">›</button>
@@ -109,6 +110,30 @@
           </div>
           <div class="dz-run-locs" id="dz-run-locs"></div>
           <pre class="dz-log dz-run-log" id="dz-run-log"></pre>
+        </div>
+
+        <div class="dz-panel" data-panel="debug" hidden>
+          <div class="dz-actions">
+            <button type="button" class="mini primary" id="dz-dbg-start">开始调试</button>
+            <button type="button" class="mini" id="dz-dbg-continue">继续</button>
+            <button type="button" class="mini" id="dz-dbg-next">单步</button>
+            <button type="button" class="mini ghost" id="dz-dbg-in">步入</button>
+            <button type="button" class="mini ghost" id="dz-dbg-stepout">跳出</button>
+            <button type="button" class="mini ghost" id="dz-dbg-stop">停止</button>
+          </div>
+          <div class="dz-dbg-state" id="dz-dbg-state">未在调试</div>
+          <div class="dz-dbg-hint">在行号上点一下设断点（红点），再「开始调试」。调试跑在沙箱副本里，改工程不受影响。</div>
+          <div class="dz-dbg-cols">
+            <div class="dz-dbg-col">
+              <h4>调用栈</h4>
+              <div class="dz-stack" id="dz-dbg-stack"></div>
+            </div>
+            <div class="dz-dbg-col">
+              <h4>变量</h4>
+              <div class="dz-vars" id="dz-dbg-vars"></div>
+            </div>
+          </div>
+          <pre class="dz-log" id="dz-dbg-log"></pre>
         </div>
 
         <div class="dz-panel" data-panel="probe" hidden>

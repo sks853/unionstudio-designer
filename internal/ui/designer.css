@@ -113,9 +113,14 @@
   background: var(--bg2); border-right: 1px solid var(--line); user-select: none;
   white-space: pre;
 }
-.dz-gutter .ln { display: block; }
+.dz-gutter .ln { display: block; position: relative; padding-left: 10px; cursor: pointer; }
 .dz-gutter .ln.warn { color: var(--warn); }
 .dz-gutter .ln.err { color: var(--err); }
+.dz-gutter .ln.bp::before {
+  content: ""; position: absolute; left: 0; top: 50%; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--err); transform: translateY(-50%);
+}
+.dz-gutter .ln.cur { background: rgba(76, 141, 255, .2); color: var(--txt); }
 .dz-layer { position: relative; flex: 1; min-width: 0; overflow: hidden; }
 .dz-hl, #dz-ta {
   margin: 0; border: 0; padding: 10px 14px 30vh 12px; font: 12.5px/1.55 var(--mono);
@@ -177,6 +182,37 @@
 .dz-run-state.on::before { background: var(--ok, #59c37a); }
 .dz-run-state.fail { color: var(--err); }
 .dz-run-state.fail::before { background: var(--err); }
+
+/* ---------- 调试 ---------- */
+
+.dz-dbg-state {
+  font-family: var(--mono); font-size: 10.5px; color: var(--dim2);
+  padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2);
+}
+.dz-dbg-state.running { color: var(--ok, #59c37a); }
+.dz-dbg-state.stopped { color: var(--warn); }
+.dz-dbg-state.failed { color: var(--err); }
+.dz-dbg-hint { font-size: 10.5px; line-height: 1.6; color: var(--dim2); }
+.dz-dbg-cols { display: flex; flex-direction: column; gap: 10px; }
+.dz-dbg-col { min-width: 0; }
+.dz-dbg-col h4 { margin: 0 0 4px; font-size: 10.5px; font-weight: 500; color: var(--dim); }
+.dz-stack, .dz-vars {
+  display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 6px; padding: 4px; background: var(--bg2);
+}
+.dz-dbg-frame {
+  display: flex; flex-direction: column; gap: 1px; text-align: left; border: 0;
+  border-left: 2px solid transparent; background: transparent; padding: 3px 6px; border-radius: 4px;
+}
+.dz-dbg-frame b { font-size: 11px; font-weight: 500; color: var(--txt); }
+.dz-dbg-frame span { font-family: var(--mono); font-size: 10px; color: var(--dim2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dz-dbg-frame:hover { background: var(--panel2); }
+.dz-dbg-frame.on { background: var(--panel2); border-left-color: var(--accent); }
+.dz-var { display: flex; align-items: baseline; gap: 6px; font-family: var(--mono); font-size: 10.5px; padding: 2px 4px; }
+.dz-var b { color: #7aa2ff; font-weight: 500; flex: none; }
+.dz-var span { color: var(--txt); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dz-var i { color: var(--dim2); font-style: normal; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dz-dbg-log { max-height: 22vh; }
 .dz-run-view { display: flex; flex-direction: column; gap: 6px; }
 .dz-run-bar { display: flex; align-items: center; gap: 6px; }
 .dz-run-url {
