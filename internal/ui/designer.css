@@ -328,3 +328,8 @@
 }
 .dz-grid.side-folded #dz-side-fold { order: -1; }
 .dz-grid.side-folded .dz-panels { display: none; }
+
+/* 清单里的多行字段：随内容长高，不出现内部滚动条 */
+.dz-field textarea.dz-auto {
+  resize: none; overflow: hidden; min-height: 30px; line-height: 1.5; white-space: pre-wrap;
+}

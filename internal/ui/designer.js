@@ -92,6 +92,13 @@
     msgTimer = setTimeout(function () { el.textContent = ''; }, 5000);
   }
 
+  // 多行字段按内容自动长高：先归零再取 scrollHeight，避免越改越高。
+  function autosize(el) {
+    if (!el || el.tagName !== 'TEXTAREA') return;
+    el.style.height = 'auto';
+    el.style.height = Math.max(el.scrollHeight, 30) + 'px';
+  }
+
   function unitUrl(q) {
     return q + (q.indexOf('?') >= 0 ? '&' : '?') + 'ws=' + enc(S.ws) + '&unit=' + enc(S.unit);
   }
@@ -946,6 +953,9 @@
         var lab = typeof o === 'string' ? o : (o.label || o.value);
         return '<option value="' + esc(val) + '"' + (String(val) === String(v) ? ' selected' : '') + '>' + esc(lab) + '</option>';
       }).join('') + '</select>';
+    } else if (opts.multiline) {
+      html += '<textarea class="dz-auto" data-path="' + esc(path) + '" rows="1"' +
+        (opts.placeholder ? ' placeholder="' + esc(opts.placeholder) + '"' : '') + '>' + esc(v) + '</textarea>';
     } else {
       html += '<input data-path="' + esc(path) + '" value="' + esc(v) + '"' + (opts.placeholder ? ' placeholder="' + esc(opts.placeholder) + '"' : '') + '>';
     }
@@ -965,7 +975,7 @@
       '<div class="dz-row2">' + fInput('版本', 'version') + fInput('形态', 'kind', {
         options: [{ value: 'oneshot', label: '一次性' }, { value: 'service', label: '常驻' }]
       }) + '</div>' +
-      fInput('说明', 'description', { placeholder: '一句话说明这个插件做什么' }) +
+      fInput('说明', 'description', { placeholder: '说明这个插件做什么，可换行', multiline: true }) +
       '<div class="dz-row2">' + fInput('分组', 'container') + fInput('界面', 'ui.mode', {
         options: [{ value: 'declarative', label: '平台排版' }, { value: 'custom', label: '自定义页面' }]
       }) + '</div>' +
@@ -1041,10 +1051,16 @@
       };
       el.addEventListener('change', handler);
       el.addEventListener('input', function () {
-        if (el.tagName === 'INPUT' && el.dataset.path !== 'kind') {
+        if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.dataset.path !== 'kind') {
           setPath(S.draft, el.dataset.path, el.value);
         }
       });
+    });
+
+    // 说明这类多行字段随内容自动长高，不出现内部滚动条。
+    host.querySelectorAll('textarea.dz-auto').forEach(function (el) {
+      autosize(el);
+      el.addEventListener('input', function () { autosize(el); });
     });
 
     var capIn = $('mf-cap-in');
