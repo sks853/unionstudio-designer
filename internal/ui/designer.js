@@ -414,6 +414,7 @@
     window.USPicker.pickDir({
       target: 'local',
       title: '选择插件工程目录',
+      fsUrl: '/api/designer/fs',
       start: (S.state && S.state.root) ? S.state.root + '\\projects' : ''
     }).then(function (res) {
       if (!res || !res.paths || !res.paths.length) return;

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"unionstudio/platform/plugin"
+	"unionstudio/platform/web"
 
 	"unionstudiodesigner/internal/scaffold"
 	"unionstudiodesigner/internal/ui"
@@ -428,6 +429,13 @@ func (m *Module) handleAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, err := fs.ReadFile(ui.FS, name)
+	if err != nil {
+		// 自己没带这份资源就向平台借：资源管理器与选择器是平台的基础能力，
+		// 设计器只引用，不复制一份会漂移的副本。
+		if pf := web.AssetFS(); pf != nil {
+			raw, err = fs.ReadFile(pf, name)
+		}
+	}
 	if err != nil {
 		http.NotFound(w, r)
 		return

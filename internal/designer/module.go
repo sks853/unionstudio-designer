@@ -118,6 +118,7 @@ func (m *Module) Routes() []platform.Route {
 		{Method: "POST", Pattern: "/api/designer/units", Handler: m.handleUnitCreate},
 		{Method: "DELETE", Pattern: "/api/designer/units", Handler: m.handleUnitDelete},
 		{Method: "GET", Pattern: "/api/designer/tree", Handler: m.handleTree},
+		{Method: "GET", Pattern: "/api/designer/fs", Handler: m.handleFS},
 		{Method: "GET", Pattern: "/api/designer/file", Handler: m.handleFileGet},
 		{Method: "PUT", Pattern: "/api/designer/file", Handler: m.handleFilePut},
 		{Method: "POST", Pattern: "/api/designer/file", Handler: m.handleFileOp},
