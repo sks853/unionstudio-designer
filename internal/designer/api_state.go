@@ -80,7 +80,12 @@ func (m *Module) unitViews(ws *workspace.Workspace) []unitView {
 		if st, err := os.Stat(dir); err == nil && st.IsDir() {
 			vv.Exists = true
 			st := m.idx.CheckUnit(dir)
-			vv.Issues = len(st.Issues)
+			// 卡片上的「问题」只算错误与警告，提示（例如还没构建）不计。
+			for _, is := range st.Issues {
+				if is.Level == "error" || is.Level == "warn" {
+					vv.Issues++
+				}
+			}
 			if st.Manifest != nil {
 				vv.Kind = st.Manifest.Kind
 				vv.Entry = st.Manifest.Entry
@@ -135,7 +140,25 @@ func (m *Module) handleWorkspaceOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(m.opts.Root, "projects", path)
+		// 相对路径先按实例根解析，再按 run\projects 解析：占位提示里两种写法都有人试。
+		for _, base := range []string{m.opts.Root, filepath.Join(m.opts.Root, "projects")} {
+			cand := filepath.Join(base, path)
+			if st, err := os.Stat(cand); err == nil && st.IsDir() {
+				path = cand
+				break
+			}
+		}
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(m.opts.Root, "projects", path)
+		}
+	}
+	path = filepath.Clean(path)
+	// 已经登记过的目录直接返回它：重复「打开工程」不该报错，也不该多出一张卡片。
+	for _, ref := range m.store.List() {
+		if filepath.Clean(ref.Path) == path {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": ref.ID, "path": ref.Path, "existing": true})
+			return
+		}
 	}
 	ws, err := m.store.Register(path)
 	if err != nil {

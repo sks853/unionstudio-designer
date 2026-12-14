@@ -42,6 +42,7 @@ type Result struct {
 	Stderr      string   `json:"stderr,omitempty"`
 	MS          int64    `json:"ms"`
 	Heartbeats  int      `json:"heartbeats"`
+	BadCookie   bool     `json:"bad_cookie,omitempty"`
 	Warnings    []string `json:"warnings,omitempty"`
 }
 
@@ -271,6 +272,12 @@ func Run(parent context.Context, o Options) *Result {
 		code := waitExit(cmd, 3*time.Second)
 		res.ExitCode = code
 		res.OK = refused && code == plugin.ExitBadCookie
+		res.BadCookie = true
+		if res.OK {
+			// 拒绝帧里本来就没有握手字段，别把“握手字段不符”当成错误挂在这里。
+			res.Error = ""
+			res.Warnings = append(res.Warnings, "非法 cookie 下按预期拒绝（退出码 3）")
+		}
 		if !res.OK {
 			res.Error = fmt.Sprintf("非法 cookie 下应当输出拒绝帧并以退出码 %d 结束，实际退出码 %d", plugin.ExitBadCookie, code)
 		}

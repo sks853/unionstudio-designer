@@ -293,8 +293,8 @@ func (idx *Index) CheckUnit(unitDir string) ManifestState {
 	}
 	if mf.Entry != "" {
 		if info, err := os.Stat(filepath.Join(unitDir, filepath.FromSlash(mf.Entry))); err != nil || info.IsDir() {
-			st.Issues = append(st.Issues, Issue{Level: "warn", Source: "manifest", Path: plugin.ManifestFile, Line: 1, Col: 1,
-				Message: fmt.Sprintf("entry %s 不在包内", mf.Entry), Hint: "先构建一次，产物会落在单元目录下"})
+			st.Issues = append(st.Issues, Issue{Level: "info", Source: "manifest", Path: plugin.ManifestFile, Line: 1, Col: 1,
+				Message: fmt.Sprintf("entry %s 还没构建", mf.Entry), Hint: "点「构建」生成产物，构建后这条提示会消失"})
 		}
 	}
 	if mf.Kind == plugin.KindOneshot && mf.Entry == "" && mf.UI.Mode != plugin.ModeCustom {

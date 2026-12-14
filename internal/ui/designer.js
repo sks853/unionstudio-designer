@@ -178,6 +178,7 @@
   }
 
   function selectUnit(id, firstLoad) {
+    stopRunPoll();
     S.unit = id;
     S.unitView = null;
     var refs = (S.state && S.state.workspaces) || [];
@@ -196,12 +197,16 @@
       var has = function (p) { return S.tree.some(function (e) { return !e.dir && e.path === p; }); };
       if (!S.tabs.length) {
         var pick = has('main.go') ? 'main.go' : (has('plugin.json') ? 'plugin.json' : '');
-        if (pick) return openFile(pick);
-        setEditor('');
+        if (pick) {
+          openFile(pick);
+        } else {
+          setEditor('');
+        }
       } else {
         activate(S.active);
       }
-      if (!firstLoad) refreshRun();
+      // 切工程/首次打开都要读一次运行状态：预览进程在后台继续活着，界面不能谎报“未运行”。
+      refreshRun();
     }).catch(function (e) { say(e.message, true); });
   }
 
@@ -326,7 +331,7 @@
 
   // openProjectDir 打开一个已有目录：里面是插件工程（工作区目录，或直接是插件目录）。
   function openProjectDir() {
-    ask('打开工程', [{ key: 'path', label: '目录路径（相对 run/workspaces 或绝对路径）', placeholder: 'D:\\dev\\my-plugin' }]).then(function (v) {
+    ask('打开工程', [{ key: 'path', label: '目录路径（工程 id、相对 run 的路径，或绝对路径）', placeholder: 'qa-demo 或 D:\\dev\\my-plugin' }]).then(function (v) {
       if (!v || !v.path.trim()) return;
       post('/workspaces/open', { path: v.path.trim() }).then(function (d) {
         return api('/state').then(function (st) {
@@ -536,7 +541,7 @@
   function saveActive(force, quiet) {
     var t = activeTab();
     if (!t) return Promise.resolve();
-    if (t.editable === false) { say('main.go 是设计器生成的入口，业务写在 plugin.go', true); return Promise.resolve(); }
+    if (t.editable === false) { say('main.go 是设计器生成的入口，业务写在 plugin.go', false); return Promise.resolve(); }
     if (!t.dirty) return Promise.resolve();
     var path = t.path, content = t.content;
     return api('/file', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, path: path, content: content, base_mtime: force ? '' : (t.mtime || '') }) })
@@ -804,10 +809,12 @@
     var all = S.issues || [];
     var errs = all.filter(function (i) { return i.level === 'error'; }).length;
     var warns = all.filter(function (i) { return i.level === 'warn'; }).length;
+    var infos = all.filter(function (i) { return i.level === 'info'; }).length;
     var btn = $('dz-issue-btn');
-    $('dz-issue-count').textContent = all.length;
-    btn.classList.toggle('has', all.length > 0);
-    btn.title = errs + ' 错误 · ' + warns + ' 警告';
+    // 「问题」只算错误与警告：提示（比如“还没构建”）不该让新工程一打开就红着。
+    $('dz-issue-count').textContent = errs + warns;
+    btn.classList.toggle('has', errs + warns > 0);
+    btn.title = errs + ' 错误 · ' + warns + ' 警告' + (infos ? ' · ' + infos + ' 提示' : '');
 
     var host = $('dz-problems');
     if (!all.length) {
@@ -1133,10 +1140,10 @@
       S.draft = JSON.parse(JSON.stringify(d.manifest || defaultManifest()));
       normalizeDraft();
       renderManifest();
-      if (d.issues && d.issues.length) {
-        S.issues = d.issues;
-        renderIssues();
-      }
+      // 问题列表要跟着清单刷新：构建成功后 entry 已存在，旧的“还没构建”必须消失。
+      S.issues = d.issues || [];
+      renderIssues();
+      renderGutter();
     }).catch(function (e) { say(e.message, true); });
   }
 
@@ -1392,6 +1399,9 @@
         return;
       }
       if (k === 'service' && v) {
+        // 形态不是常驻时，service 段不能写进 plugin.json：先留在草稿里，
+        // 切回常驻还能恢复，不要因为这个拦下整次保存。
+        if (d.kind !== 'service') return;
         var svc = { ports: (v.ports || []).filter(function (p) { return p && p.name; }) };
         var mounts = (v.mounts || []).filter(function (m) { return m && m.path; });
         if (mounts.length) svc.mounts = mounts;
@@ -1512,8 +1522,14 @@
       (res.ok ? '通过' : '未通过') + '</b><span>' + res.ms + ' ms</span><span>退出码 ' + res.exit_code + '</span>' +
       (res.heartbeats ? '<span>心跳 ' + res.heartbeats + '</span>' : '') + '</div>' +
       (res.error ? '<div class="dz-frame-body" style="color:var(--err)">' + esc(res.error) + '</div>' : '') +
-      '<div class="dz-frame-head" style="margin-top:4px">握手 ' + (res.handshake_ok ? '正常' : '异常') +
-      '</div></div>';
+      '<div class="dz-frame-head" style="margin-top:4px">' +
+      (res.bad_cookie
+        ? '拒绝路径 ' + (res.ok ? '按预期（退出码 3）' : '不符合预期')
+        : '握手 ' + (res.handshake_ok ? '正常' : '异常')) +
+      '</div>' +
+      ((res.warnings || []).map(function (w) {
+        return '<div class="dz-frame-body">· ' + esc(w) + '</div>';
+      }).join('')) + '</div>';
     var rows = frames.map(function (f) {
       var cls = f.dir === 'in' ? 'in' : 'out';
       if (f.kind === 'error') cls = 'err';
@@ -1557,6 +1573,8 @@
       view.hidden = true;
       if (log) log.textContent = '';
       if (locs) locs.innerHTML = '';
+      var u0 = $('dz-run-url');
+      if (u0) u0.textContent = '';
       var f0 = $('dz-run-frame');
       if (f0) { f0.dataset.base = ''; f0.src = 'about:blank'; }
       return;
@@ -1607,8 +1625,12 @@
     }
     if (log) {
       var lines = res.logs || [];
+      var mf = (S.manifest && S.manifest.manifest) || S.draft || {};
+      var kind = mf.kind || 'oneshot';
       log.textContent = lines.length ? lines.join('\n')
-        : (res.running ? '（一次性插件没有 Web 页面：用「联调」发一帧看响应）' : '（还没有输出）');
+        : (res.running
+          ? (kind === 'service' ? '（还没有输出）' : '（一次性插件没有 Web 页面：用「联调」发一帧看响应）')
+          : '（还没有输出）');
       log.scrollTop = log.scrollHeight;
     }
   }

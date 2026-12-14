@@ -205,7 +205,9 @@
 .dz-chip button:hover { color: var(--err); background: transparent; }
 .dz-chip-in { width: 110px; padding: 3px 7px !important; font-size: 11px !important; }
 
-.dz-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.dz-table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; }
+.dz-table th:last-child, .dz-table td:last-child { width: 22px; }
+.dz-table td input, .dz-table td select { width: 100%; box-sizing: border-box; }
 .dz-table th { text-align: left; font-weight: 500; color: var(--dim2); padding: 3px 4px; border-bottom: 1px solid var(--line); }
 .dz-table td { padding: 3px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .dz-table input, .dz-table select { padding: 4px 6px; font-size: 11px; }
