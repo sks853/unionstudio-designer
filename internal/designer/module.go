@@ -127,7 +127,7 @@ func (m *Module) Routes() []platform.Route {
 		{Method: "POST", Pattern: "/api/designer/complete", Handler: m.handleComplete},
 		{Method: "POST", Pattern: "/api/designer/diagnose", Handler: m.handleDiagnose},
 		{Method: "POST", Pattern: "/api/designer/build", Handler: m.handleBuild},
-		{Method: "POST", Pattern: "/api/designer/package", Handler: m.handlePackage},
+		{Method: "POST", Pattern: "/api/designer/publish", Handler: m.handlePublish},
 		{Method: "POST", Pattern: "/api/designer/install", Handler: m.handleInstall},
 		{Method: "POST", Pattern: "/api/designer/probe", Handler: m.handleProbe},
 		{Method: "GET", Pattern: "/api/designer/run", Handler: m.handleRunGet},

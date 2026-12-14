@@ -52,8 +52,8 @@ func (m *Module) handleBuild(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// handlePackage 构建并打一个可安装的 zip 到单元的 .designer 目录。
-func (m *Module) handlePackage(w http.ResponseWriter, r *http.Request) {
+// handlePublish 构建并发布一个可安装的插件包（.usp，zip 容器）到单元的 .designer 目录。
+func (m *Module) handlePublish(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		WS   string `json:"ws"`
 		Unit string `json:"unit"`
@@ -69,7 +69,7 @@ func (m *Module) handlePackage(w http.ResponseWriter, r *http.Request) {
 	}
 	st := m.idx.CheckUnit(dir)
 	if st.Manifest == nil {
-		fail(w, http.StatusBadRequest, "invalid_manifest", "清单不可用，先修清单再打包")
+		fail(w, http.StatusBadRequest, "invalid_manifest", "清单不可用，先修清单再发布")
 		return
 	}
 	build := buildx.Result{OK: true}
@@ -84,11 +84,11 @@ func (m *Module) handlePackage(w http.ResponseWriter, r *http.Request) {
 		}
 		build = m.run.Build(r.Context(), dir, st.Manifest.Entry)
 		if !build.OK {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "build": build, "error": "构建失败，未打包"})
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "build": build, "error": "构建失败，未发布"})
 			return
 		}
 	}
-	out := filepath.Join(dir, ".designer", st.Manifest.ID+"-"+versionOr(st.Manifest.Version)+".zip")
+	out := filepath.Join(dir, ".designer", st.Manifest.ID+"-"+versionOr(st.Manifest.Version)+".usp")
 	path, size, err := buildx.Package(buildx.PackageOptions{
 		UnitDir: dir, ID: st.Manifest.ID, Entry: st.Manifest.Entry, OutPath: out,
 	})
@@ -140,7 +140,7 @@ func (m *Module) handleInstall(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// 装到临时目录再上传：不在单元目录里留一个可能过期的安装包。
-	tmp, err := os.CreateTemp("", "designer-"+mf.ID+"-*.zip")
+	tmp, err := os.CreateTemp("", "designer-"+mf.ID+"-*.usp")
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "temp_failed", err.Error())
 		return

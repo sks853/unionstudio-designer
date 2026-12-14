@@ -1604,7 +1604,7 @@
       });
   }
 
-  // ---------- 构建 / 打包 / 安装 ----------
+  // ---------- 构建 / 发布 / 安装 ----------
 
   var buildLog = [];
 
@@ -1640,21 +1640,21 @@
     }).catch(function (e) { logLine(stamp('构建失败：' + e.message)); });
   }
 
-  function doPackage() {
+  function doPublish() {
     if (!activeUnitOk()) return Promise.resolve();
     showPanel('build');
-    logLine(stamp('打包 ' + S.unit + ' …'));
-    return post('/package', { ws: S.ws, unit: S.unit }).then(function (res) {
+    logLine(stamp('发布 ' + S.unit + ' …'));
+    return post('/publish', { ws: S.ws, unit: S.unit }).then(function (res) {
       if (res.build && res.build.output) logLine(res.build.output.trim());
-      if (!res.ok) { logLine(stamp('打包失败：' + (res.error || ''))); return; }
-      logLine(stamp('已打包 ' + res.package.path + '（' + res.package.size + ' 字节）'));
-    }).catch(function (e) { logLine(stamp('打包失败：' + e.message)); });
+      if (!res.ok) { logLine(stamp('发布失败：' + (res.error || ''))); return; }
+      logLine(stamp('已发布 ' + res.package.path + '（' + res.package.size + ' 字节）'));
+    }).catch(function (e) { logLine(stamp('发布失败：' + e.message)); });
   }
 
   function doInstall() {
     if (!activeUnitOk()) return Promise.resolve();
     showPanel('build');
-    logLine(stamp('安装到本实例：构建 → 打包 → 安装 …'));
+    logLine(stamp('安装到本实例：构建 → 发布 → 安装 …'));
     return post('/install', { ws: S.ws, unit: S.unit }).then(function (res) {
       if (res.build && res.build.output) logLine(res.build.output.trim());
       if (!res.ok) { logLine(stamp('安装失败：' + (res.error || ''))); return; }
@@ -2497,7 +2497,7 @@
     bindSplitters();
     $('dz-issue-btn').addEventListener('click', function () { showPanel('problems'); });
     $('dz-build').addEventListener('click', doBuild);
-    $('dz-package').addEventListener('click', doPackage);
+    $('dz-publish').addEventListener('click', doPublish);
     $('dz-install').addEventListener('click', doInstall);
     $('dz-probe-run').addEventListener('click', runProbe);
     $('dz-op').addEventListener('change', function () { fillArgs(this.value); });
