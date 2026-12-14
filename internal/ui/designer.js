@@ -478,8 +478,9 @@
   function renderTree() {
     var host = $('dz-tree');
     if (!S.unit) { host.innerHTML = '<div class="dz-tree-empty">打开一个工程</div>'; $('dz-tree-title').textContent = '文件'; return; }
-    $('dz-tree-title').textContent = S.unitView ? (S.unitView.label || S.unit) : S.unit;
-    $('dz-tree-title').title = S.unit ? (S.unitView && S.unitView.label ? S.unitView.label + ' · ' + S.unit : S.unit) : '文件';
+    // 面板标题固定是「文件」：工程名已在顶栏写着，这里再写一遍就是同一句话说两次。
+    $('dz-tree-title').textContent = '文件';
+    $('dz-tree-title').title = S.unitView && S.unitView.label ? S.unitView.label : (S.unit || '文件');
     var tree = buildTree(S.tree);
     var out = [];
     var walk = function (node, depth) {
