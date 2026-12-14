@@ -487,18 +487,21 @@
     var walk = function (node, depth) {
       node.order.forEach(function (k) {
         var n = node.children[k];
-        var pad = 4 + depth * 12;
         var isCol = !!S.collapsed[n.path];
+        var ind = '';
+        for (var i = 0; i < depth; i++) ind += '<i></i>';
+        var ic = window.USIcons ? window.USIcons.html(n.name, n.dir, !isCol) : '';
         if (n.dir) {
-          out.push('<div class="dz-node dir" data-dir="' + esc(n.path) + '" style="padding-left:' + pad + 'px">' +
-            '<span class="ico">' + (isCol ? '▸' : '▾') + '</span><span class="nm">' + esc(n.name) + '</span></div>');
+          out.push('<div class="dz-node dir" data-dir="' + esc(n.path) + '">' +
+            '<span class="dz-ind">' + ind + '</span>' +
+            '<span class="dz-arrow' + (isCol ? '' : ' open') + '"><svg viewBox="0 0 16 16"><path d="M6 3.5l4.6 4.5L6 12.5"/></svg></span>' +
+            '<span class="us-ic">' + ic + '</span><span class="nm">' + esc(n.name) + '</span></div>');
           if (!isCol) walk(n, depth + 1);
         } else {
-          var ext = (n.name.split('.').pop() || '').toLowerCase();
-          var ico = ext === 'go' ? '◈' : (ext === 'json' ? '{}' : (ext === 'html' ? '<>' : '·'));
           var isEntry = n.path === 'main.go';
-          out.push('<div class="dz-node' + (n.path === S.active ? ' active' : '') + (isEntry ? ' entry' : '') + '" data-file="' + esc(n.path) + '" title="' + (isEntry ? '入口文件由设计器生成，每次构建会重写' : '') + '" style="padding-left:' + pad + 'px">' +
-            '<span class="ico">' + ico + '</span><span class="nm">' + esc(n.name) + '</span>' +
+          out.push('<div class="dz-node' + (n.path === S.active ? ' active' : '') + (isEntry ? ' entry' : '') + '" data-file="' + esc(n.path) + '" title="' + (isEntry ? '入口文件由设计器生成，每次构建会重写' : '') + '">' +
+            '<span class="dz-ind">' + ind + '</span><span class="dz-arrow"></span>' +
+            '<span class="us-ic">' + ic + '</span><span class="nm">' + esc(n.name) + '</span>' +
             (isEntry ? '<span class="dz-entry-tag">入口</span>' : '') +
             (n.path === 'plugin.json' || isEntry ? '' : '<button class="x" data-rm="' + esc(n.path) + '" title="删除文件">×</button>') +
             '</div>');

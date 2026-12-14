@@ -72,13 +72,32 @@
 /* ---------- 文件树 ---------- */
 
 .dz-node {
-  display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px;
-  font-size: 12px; color: var(--dim); cursor: pointer; user-select: none; white-space: nowrap;
+  display: flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; height: 22px;
+  border-radius: 3px; font-size: 13px; color: var(--txt); cursor: pointer;
+  user-select: none; white-space: nowrap;
 }
-.dz-node:hover { background: var(--panel2); color: var(--txt); }
-.dz-node.active { background: var(--panel3); color: var(--txt); }
+.dz-node:hover { background: var(--panel2); }
+.dz-node.active { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .dz-node.dir { color: var(--txt); }
-.dz-node .ico { width: 12px; text-align: center; font-size: 10px; color: var(--dim2); }
+.dz-node .dz-ind { display: flex; flex: none; height: 22px; }
+.dz-node .dz-ind i {
+  display: block; width: 14px; height: 100%;
+  background: linear-gradient(to right, transparent 6px, color-mix(in srgb, var(--txt) 16%, transparent) 6px, color-mix(in srgb, var(--txt) 16%, transparent) 7px, transparent 7px);
+}
+.dz-node .dz-arrow {
+  flex: none; width: 14px; height: 22px; display: flex; align-items: center; justify-content: center;
+  color: var(--dim2);
+}
+.dz-node .dz-arrow svg {
+  width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round; transition: transform .12s ease;
+}
+.dz-node .dz-arrow.open svg { transform: rotate(90deg); }
+.dz-node .us-ic { flex: none; width: 16px; height: 22px; display: flex; align-items: center; }
+.dz-node .us-ic > span { display: block; width: 16px; height: 16px; }
+.dz-node .us-ic svg { width: 16px; height: 16px; display: block; }
+.dz-node .us-ic svg path { fill: currentColor; }
+.dz-node .us-ic svg path.fold { fill: rgba(0, 0, 0, .28); }
 .dz-node .nm { overflow: hidden; text-overflow: ellipsis; }
 .dz-node .x {
   margin-left: auto; border: 0; background: transparent; color: var(--dim2);
