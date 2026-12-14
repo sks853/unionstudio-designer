@@ -193,6 +193,14 @@
 .dz-dbg-state.stopped { color: var(--warn); }
 .dz-dbg-state.failed { color: var(--err); }
 .dz-dbg-hint { font-size: 10.5px; line-height: 1.6; color: var(--dim2); }
+/* 端点行：地址、调试器进程号、程序名。没有它们，用户既接不上，也找不着进程。 */
+.dz-dbg-meta {
+  font-family: var(--mono); font-size: 10px; color: var(--dim2); line-height: 1.7;
+  padding: 4px 8px; border: 1px dashed var(--line); border-radius: 6px;
+  /* 端点、进程号、程序名在窄栏里都重要，宁可折成两行也不省略。 */
+  white-space: normal; word-break: break-all;
+}
+.dz-dbg-meta b { color: var(--txt); font-weight: 500; }
 .dz-dbg-cols { display: flex; flex-direction: column; gap: 10px; }
 .dz-dbg-col { min-width: 0; }
 .dz-dbg-col h4 { margin: 0 0 4px; font-size: 10.5px; font-weight: 500; color: var(--dim); }
@@ -305,6 +313,29 @@
   white-space: pre-wrap; word-break: break-all; overflow: auto; max-height: 46vh; color: var(--dim);
 }
 .dz-trace { display: flex; flex-direction: column; gap: 5px; background: transparent; border: 0; padding: 0; max-height: 52vh; }
+
+/* ---------- 调试控制台：插件输出 / 调试器输出 ---------- */
+
+.dz-cons { display: flex; flex-direction: column; gap: 0; }
+.dz-cons-tabs {
+  display: flex; align-items: center; gap: 4px;
+  border-bottom: 1px solid var(--line); margin-bottom: -1px;
+}
+.dz-cons-tabs button {
+  border: 1px solid transparent; border-bottom: 0; background: transparent;
+  color: var(--dim2); font-size: 10.5px; padding: 4px 10px; border-radius: 6px 6px 0 0;
+}
+.dz-cons-tabs button.on {
+  background: var(--sunk); border-color: var(--line); color: var(--txt);
+}
+.dz-cons-tabs button i {
+  font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--dim2); margin-left: 4px;
+}
+.dz-cons-tabs .dz-cons-clear { margin-left: auto; color: var(--dim2); border: 0; }
+.dz-cons-tabs .dz-cons-clear:hover { color: var(--txt); }
+.dz-cons-body { border-radius: 0 0 var(--radius-sm) var(--radius-sm); max-height: 32vh; min-height: 90px; }
+.dz-cons-line { display: block; }
+.dz-cons-line .t { color: var(--dim3, #6b7280); margin-right: 6px; }
 .dz-frame { border: 1px solid var(--line); border-left: 2px solid var(--line3); border-radius: 5px; padding: 6px 8px; background: var(--panel2); }
 .dz-frame.in { border-left-color: var(--accent); }
 .dz-frame.out { border-left-color: var(--ok); }

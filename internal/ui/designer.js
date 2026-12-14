@@ -34,6 +34,9 @@
     dbgTimer: null,
     bps: {},
     dbgStopKey: '',
+    // con 是当前控制台页签；conClear 记两个控制台各自「清空显示」时的水位。
+    con: 'proc',
+    conClear: { proc: 0, dbg: 0 },
     saveTimer: null,
     manifestTimer: null
   };
@@ -1890,6 +1893,8 @@
       return refreshDebug();
     }
     $('dz-dbg-state').textContent = '构建调试副本…';
+    // 新一轮调试从零开始看：上一轮的「清空显示」水位不该把新输出挡掉。
+    S.conClear = { proc: 0, dbg: 0 };
     return flushManifest().then(function () { return flushSave(); }).then(function () {
       var op = ($('dz-op') && $('dz-op').value || 'echo').trim();
       var args = ($('dz-args') && $('dz-args').value || '').trim();
@@ -1930,18 +1935,35 @@
     var text = texts[st] || st;
     if (st === 'stopped') {
       var why = res.reason === 'breakpoint' ? '断点' : (res.reason === 'step' ? '单步' : (res.reason || '暂停'));
-      text = '已暂停 · ' + why + (cur ? ' · ' + cur.path + ':' + cur.line : '');
+      // 暂停常停在读入等待这类运行时内部：没有源码位置就直说，别显示成 ??:1。
+      if (cur && cur.path) {
+        text = '已暂停 · ' + why + ' · ' + cur.path + ':' + cur.line;
+      } else {
+        text = '已暂停 · ' + why + ' · 停在运行时内部（等待输入），单步可回到自己的代码';
+      }
     }
     if (res && res.error && st !== 'running') text += ' · ' + res.error;
+    if (res && res.phase) text = res.phase + '…';
     label.textContent = text;
     label.className = 'dz-dbg-state ' + st;
     if (st === 'failed' || st === 'exited') stopDebugPoll();
+
+    var meta = $('dz-dbg-meta');
+    if (meta) {
+      var ep = (res && res.endpoint) || '—';
+      var pid = (res && res.pid) || '—';
+      var prog = (res && res.entry) || '—';
+      var dbg = (res && res.debugger) || 'dlv dap';
+      meta.innerHTML = '调试端点 <b>' + esc(ep) + '</b><br>调试器进程 ' + esc(pid) + ' · 程序 ' + esc(prog) + ' · ' + esc(dbg);
+      meta.title = '调试端点 ' + ep + ' · 调试器进程 ' + pid + ' · 程序 ' + prog + ' · ' + dbg;
+    }
 
     var btns = {
       'dz-dbg-continue': st === 'stopped',
       'dz-dbg-next': st === 'stopped',
       'dz-dbg-in': st === 'stopped',
       'dz-dbg-stepout': st === 'stopped',
+      'dz-dbg-pause': st === 'running',
       'dz-dbg-stop': st === 'stopped' || st === 'running' || st === 'starting'
     };
     Object.keys(btns).forEach(function (id) {
@@ -1952,9 +1974,9 @@
     if (stack) {
       var frames = (res && res.frames) || [];
       stack.innerHTML = frames.length ? frames.map(function (f, i) {
-        var where = f.path ? f.path + ':' + f.line : f.name;
+        var where = f.path ? f.path + ':' + f.line : '运行时内部';
         return '<button type="button" class="dz-dbg-frame' + (i === 0 ? ' on' : '') + '" data-frame="' + i + '" title="' + esc(where) + '">' +
-          '<b>' + esc(f.name) + '</b><span>' + esc(where) + '</span></button>';
+          '<b>' + esc(f.name || '（无符号）') + '</b><span>' + esc(where) + '</span></button>';
       }).join('') : '<div class="dz-empty">没有调用栈</div>';
       stack.querySelectorAll('[data-frame]').forEach(function (b) {
         b.addEventListener('click', function () {
@@ -1973,12 +1995,7 @@
       }).join('') : '<div class="dz-empty">没有变量</div>';
     }
 
-    var out = $('dz-dbg-log');
-    if (out) {
-      var lines = (res && res.output) || [];
-      out.textContent = lines.length ? lines.join('\n') : '（还没有输出）';
-      out.scrollTop = out.scrollHeight;
-    }
+    renderConsoles(res);
 
     if (st === 'stopped' && cur && cur.path) {
       var key = cur.path + ':' + cur.line;
@@ -1990,6 +2007,34 @@
       S.dbgStopKey = '';
     }
     renderGutter();
+  }
+
+  // renderConsoles 画两个控制台：插件自己的输出与调试器这一侧的输出。
+  // 两者分开是因为含义不同：前者是插件打印了什么，后者是调试器做了什么决定。
+  function renderConsoles(res) {
+    var proc = (res && res.proc) || [];
+    var dbg = (res && res.dbg) || [];
+    var np = $('dz-proc-n'), nb = $('dz-dbg-n');
+    if (np) np.textContent = proc.length;
+    if (nb) nb.textContent = dbg.length;
+    drawConsole($('dz-proc-log'), proc, S.conClear.proc, '（插件还没有输出：它打印的 stdout/stderr 会出现在这里）');
+    drawConsole($('dz-dbg-log'), dbg, S.conClear.dbg, '（调试器还没有说话：起停、端点、断点校验都会记在这里）');
+  }
+
+  function drawConsole(el, lines, clearSeq, emptyText) {
+    if (!el) return;
+    var shown = lines.filter(function (l) { return l.seq > clearSeq; });
+    if (!shown.length) {
+      el.textContent = emptyText;
+      return;
+    }
+    var nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    el.innerHTML = shown.map(function (l) {
+      var d = new Date(l.at || Date.now());
+      var hh = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+      return '<span class="dz-cons-line"><span class="t">' + hh + '</span>' + esc(l.text) + '</span>';
+    }).join('');
+    if (nearBottom) el.scrollTop = el.scrollHeight;
   }
 
   // ---------- 环境 ----------
@@ -2213,6 +2258,30 @@
     $('dz-stop').addEventListener('click', stopEverything);
     $('dz-run-panel').addEventListener('click', function () { doRun(false); });
     $('dz-debug-panel').addEventListener('click', doDebug);
+    $('dz-dbg-pause').addEventListener('click', function () { debugAction('pause'); });
+
+    // 控制台页签：插件输出 / 调试器输出，切换只改可见性，不重新拉数据。
+    var consTabs = $('dz-cons-tabs');
+    if (consTabs) {
+      consTabs.querySelectorAll('[data-con]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          S.con = b.dataset.con;
+          consTabs.querySelectorAll('[data-con]').forEach(function (x) { x.classList.toggle('on', x === b); });
+          $('dz-proc-log').hidden = S.con !== 'proc';
+          $('dz-dbg-log').hidden = S.con !== 'dbg';
+        });
+      });
+      var clearBtn = $('dz-cons-clear');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', function () {
+          var cur = S.dbg || {};
+          var list = S.con === 'proc' ? (cur.proc || []) : (cur.dbg || []);
+          var last = list.length ? list[list.length - 1].seq : 0;
+          S.conClear[S.con] = Math.max(S.conClear[S.con], last);
+          renderConsoles(cur);
+        });
+      }
+    }
     $('dz-stop-panel').addEventListener('click', stopEverything);
     $('dz-dbg-start').addEventListener('click', doDebug);
     $('dz-dbg-continue').addEventListener('click', function () { debugAction('continue'); });

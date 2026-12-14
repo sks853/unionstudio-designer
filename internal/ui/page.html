@@ -121,9 +121,11 @@
             <button type="button" class="mini" id="dz-dbg-next">单步</button>
             <button type="button" class="mini ghost" id="dz-dbg-in">步入</button>
             <button type="button" class="mini ghost" id="dz-dbg-stepout">跳出</button>
+            <button type="button" class="mini ghost" id="dz-dbg-pause">暂停</button>
             <button type="button" class="mini ghost" id="dz-dbg-stop">停止</button>
+            <span class="dz-run-state" id="dz-dbg-state">未在调试</span>
           </div>
-          <div class="dz-dbg-state" id="dz-dbg-state">未在调试</div>
+          <div class="dz-dbg-meta" id="dz-dbg-meta">调试端点 — · 调试器 — · 程序 —</div>
           <div class="dz-dbg-hint">在行号上点一下设断点（红点），再「开始调试」。调试跑在沙箱副本里，改工程不受影响。</div>
           <div class="dz-dbg-cols">
             <div class="dz-dbg-col">
@@ -135,7 +137,15 @@
               <div class="dz-vars" id="dz-dbg-vars"></div>
             </div>
           </div>
-          <pre class="dz-log" id="dz-dbg-log"></pre>
+          <div class="dz-cons">
+            <div class="dz-cons-tabs" id="dz-cons-tabs">
+              <button type="button" data-con="proc" class="on">插件输出 <i id="dz-proc-n">0</i></button>
+              <button type="button" data-con="dbg">调试器输出 <i id="dz-dbg-n">0</i></button>
+              <button type="button" class="dz-cons-clear" id="dz-cons-clear">清空显示</button>
+            </div>
+            <pre class="dz-log dz-cons-body" id="dz-proc-log"></pre>
+            <pre class="dz-log dz-cons-body" id="dz-dbg-log" hidden></pre>
+          </div>
         </div>
 
         <div class="dz-panel" data-panel="probe" hidden>

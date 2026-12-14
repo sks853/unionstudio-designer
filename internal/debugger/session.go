@@ -33,19 +33,38 @@ type Var struct {
 	Value string `json:"value"`
 }
 
+// Line 是控制台的一行：Seq 只增不减，界面据此做「清空显示」而不影响后端。
+type Line struct {
+	Seq  int64  `json:"seq"`
+	At   int64  `json:"at"`
+	Text string `json:"text"`
+}
+
 // Snapshot 是界面轮询用的整体状态。
+//
+// Proc 是被调试进程自己的 stdout/stderr——插件打印什么就在这里，
+// 与平台日志是否开启没有任何关系；Dbg 是调试器这一侧的话：起停、
+// 端口、断点是否真的命中、DAP 的报错。两者不能混：混在一起，
+// 用户分不清「我的程序说了什么」和「调试器说了什么」。
 type Snapshot struct {
-	Status    string   `json:"status"` // starting / running / stopped / exited / failed
-	Reason    string   `json:"reason,omitempty"`
-	ThreadID  int      `json:"thread_id,omitempty"`
-	Frames    []Frame  `json:"frames"`
-	Vars      []Var    `json:"vars"`
-	Output    []string `json:"output"`
-	Error     string   `json:"error,omitempty"`
-	Entry     string   `json:"entry,omitempty"`
-	Dir       string   `json:"dir,omitempty"`
-	StartedMS int64    `json:"started_ms"`
-	Debugger  string   `json:"debugger,omitempty"`
+	Status   string   `json:"status"` // starting / running / stopped / exited / failed
+	Reason   string   `json:"reason,omitempty"`
+	Phase    string   `json:"phase,omitempty"`
+	ThreadID int      `json:"thread_id,omitempty"`
+	Frames   []Frame  `json:"frames"`
+	Vars     []Var    `json:"vars"`
+	Proc     []Line   `json:"proc"`
+	Dbg      []Line   `json:"dbg"`
+	LastSeq  int64    `json:"last_seq"`
+	Error    string   `json:"error,omitempty"`
+	Entry    string   `json:"entry,omitempty"`
+	Dir      string   `json:"dir,omitempty"`
+	StartedMS int64   `json:"started_ms"`
+	Debugger  string  `json:"debugger,omitempty"`
+	// Endpoint 是 DAP 的监听地址，PID 是调试器进程号：没有这两个，
+	// 用户没法自己用别的客户端接上去，也没法在任务管理器里找到它。
+	Endpoint string `json:"endpoint,omitempty"`
+	PID      int    `json:"pid,omitempty"`
 }
 
 // StartOptions 起一次调试需要的东西。
@@ -79,13 +98,20 @@ type session struct {
 	mu     sync.Mutex
 	status string
 	reason string
+	phase  string
 	thread int
 	frames []Frame
 	vars   []Var
-	out    []string
-	errMsg string
-	start  int64
-	debugg string
+	// proc 与 dbg 是两个独立控制台，各自按 seq 递增；上限各 800 行。
+	proc []Line
+	dbg  []Line
+	seq  int64
+
+	errMsg   string
+	start    int64
+	debugg   string
+	endpoint string
+	pid      int
 }
 
 func (s *session) set(fn func()) {
@@ -97,31 +123,58 @@ func (s *session) set(fn func()) {
 func (s *session) snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]string, len(s.out))
-	copy(out, s.out)
+	proc := make([]Line, len(s.proc))
+	copy(proc, s.proc)
+	dbg := make([]Line, len(s.dbg))
+	copy(dbg, s.dbg)
 	fr := make([]Frame, len(s.frames))
 	copy(fr, s.frames)
 	vs := make([]Var, len(s.vars))
 	copy(vs, s.vars)
 	return Snapshot{
-		Status: s.status, Reason: s.reason, ThreadID: s.thread,
-		Frames: fr, Vars: vs, Output: out, Error: s.errMsg,
-		Entry: s.entry, Dir: s.dir, StartedMS: s.start, Debugger: s.debugg,
+		Status: s.status, Reason: s.reason, Phase: s.phase, ThreadID: s.thread,
+		Frames: fr, Vars: vs, Proc: proc, Dbg: dbg, LastSeq: s.seq,
+		Error: s.errMsg, Entry: s.entry, Dir: s.dir, StartedMS: s.start, Debugger: s.debugg,
+		Endpoint: s.endpoint, PID: s.pid,
 	}
 }
 
-func (s *session) logLine(text string) {
+// logProc 记一行被调试进程自己的输出。
+func (s *session) logProc(text string) { s.logInto(true, text) }
+
+// logDbg 记一行调试器这一侧的输出与结论。
+func (s *session) logDbg(text string) { s.logInto(false, text) }
+
+func (s *session) logInto(proc bool, text string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
+	now := time.Now().UnixMilli()
 	s.set(func() {
 		for _, ln := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-			s.out = append(s.out, ln)
-		}
-		if len(s.out) > 500 {
-			s.out = s.out[len(s.out)-500:]
+			if strings.TrimSpace(ln) == "" {
+				continue
+			}
+			s.seq++
+			line := Line{Seq: s.seq, At: now, Text: ln}
+			if proc {
+				s.proc = append(s.proc, line)
+				if len(s.proc) > 800 {
+					s.proc = s.proc[len(s.proc)-800:]
+				}
+			} else {
+				s.dbg = append(s.dbg, line)
+				if len(s.dbg) > 800 {
+					s.dbg = s.dbg[len(s.dbg)-800:]
+				}
+			}
 		}
 	})
+}
+
+// setPhase 更新「正在做什么」：构建、起调试器、等就绪，界面据此显示进度。
+func (s *session) setPhase(p string) {
+	s.set(func() { s.phase = p })
 }
 
 // handleEvent 在 DAP 读线程里被调：只做状态记录，取栈这类请求另开 goroutine。
@@ -141,8 +194,17 @@ func (s *session) handleEvent(m dapMsg) {
 		})
 		go s.refresh(thread)
 	case "output":
-		if txt, ok := m.Body["output"].(string); ok && !strings.Contains(txt, "Type 'dlv help'") {
-			s.logLine(txt)
+		txt, _ := m.Body["output"].(string)
+		if strings.Contains(txt, "Type 'dlv help'") {
+			return
+		}
+		// category 区分来源：stdout/stderr 是被调试程序自己说的，
+		// console/telemetry 是调试器适配器说的，不该混进进程输出。
+		cat, _ := m.Body["category"].(string)
+		if cat == "" || cat == "stdout" || cat == "stderr" {
+			s.logProc(txt)
+		} else {
+			s.logDbg(txt)
 		}
 	case "exited":
 		code := intOf(m.Body["exitCode"])
@@ -152,6 +214,7 @@ func (s *session) handleEvent(m dapMsg) {
 				s.reason = fmt.Sprintf("退出码 %d", code)
 			}
 		})
+		s.logDbg(fmt.Sprintf("被调试程序退出，退出码 %d", code))
 	case "terminated":
 		s.set(func() {
 			if s.status != "failed" {
@@ -181,6 +244,7 @@ func (s *session) refresh(thread int) {
 	}
 	resp, err := s.cli.request("stackTrace", map[string]any{"threadId": thread, "startFrame": 0, "levels": 20}, 8*time.Second)
 	if err != nil {
+		s.logDbg("取调用栈失败：" + err.Error())
 		return
 	}
 	raw, _ := resp.Body["stackFrames"].([]any)
@@ -206,6 +270,26 @@ func (s *session) refresh(thread int) {
 		s.frames = frames
 		s.vars = vars
 	})
+	// 每次停下来在调试器控制台留一行「停在哪、为什么停」，
+	// 单步追问题时不必回头对照界面。
+	s.mu.Lock()
+	reason := s.reason
+	s.mu.Unlock()
+	if len(frames) > 0 {
+		why := reason
+		switch reason {
+		case "breakpoint":
+			why = "断点"
+		case "step":
+			why = "单步"
+		case "pause":
+			why = "手动暂停"
+		}
+		if why == "" {
+			why = "暂停"
+		}
+		s.logDbg(fmt.Sprintf("停在 %s:%d · %s（%s）", frames[0].Path, frames[0].Line, frames[0].Name, why))
+	}
 }
 
 func (s *session) fetchVars(frameID int) []Var {
@@ -271,7 +355,45 @@ func (s *session) relPath(p string) string {
 	return p
 }
 
+// preLaunchBreakpoints 在放开程序之前把断点交给调试器。
+//
+// dlv 收到 launch 就会把程序放跑；等 initialized 事件再设断点，意味着
+// 启动阶段那几行可能已经执行过去了——「断点偶尔不生效」就是这么来的。
+// DAP 允许在 launch 之前设断点，这里就先交一遍，后面再补一遍确保一致。
+func (s *session) preLaunchBreakpoints(bps map[string][]int) {
+	if len(bps) == 0 {
+		return
+	}
+	ok, bad := 0, 0
+	for rel, lines := range bps {
+		if len(lines) == 0 {
+			continue
+		}
+		list := make([]any, 0, len(lines))
+		for _, ln := range lines {
+			list = append(list, map[string]any{"line": ln})
+		}
+		_, err := s.cli.request("setBreakpoints", map[string]any{
+			"source":      map[string]any{"path": filepath.Join(s.dir, filepath.FromSlash(rel))},
+			"breakpoints": list,
+		}, 8*time.Second)
+		if err != nil {
+			bad++
+			continue
+		}
+		ok++
+	}
+	if ok > 0 {
+		s.logDbg(fmt.Sprintf("已在启动前预置断点：%d 个文件", ok))
+	}
+	if bad > 0 {
+		s.logDbg(fmt.Sprintf("启动前预置断点失败 %d 个文件（启动后会再设一次）", bad))
+	}
+}
+
+// setBreakpoints 在程序已放开后再设一遍，并把「不会命中」的断点直接说出来。
 func (s *session) setBreakpoints(bps map[string][]int) {
+	total, missed := 0, 0
 	for rel, lines := range bps {
 		if len(lines) == 0 {
 			continue
@@ -284,10 +406,35 @@ func (s *session) setBreakpoints(bps map[string][]int) {
 			"source":      map[string]any{"path": filepath.Join(s.dir, filepath.FromSlash(rel))},
 			"breakpoints": list,
 		}
-		if _, err := s.cli.request("setBreakpoints", args, 8*time.Second); err != nil {
-			s.logLine("设置断点失败 " + rel + ": " + err.Error())
+		resp, err := s.cli.request("setBreakpoints", args, 8*time.Second)
+		if err != nil {
+			s.logDbg("设置断点失败 " + rel + ": " + err.Error())
+			continue
+		}
+		got, _ := resp.Body["breakpoints"].([]any)
+		for i, it := range got {
+			bm, _ := it.(map[string]any)
+			if bm == nil {
+				continue
+			}
+			total++
+			line := intOf(bm["line"])
+			if line == 0 && i < len(lines) {
+				line = lines[i]
+			}
+			// 调试器说没命中，那就是不会有第二次机会：现在说出来，
+			// 比用户跑到退出还以为自己设了断点强。
+			if v, ok := bm["verified"].(bool); ok && !v {
+				missed++
+				s.logDbg(fmt.Sprintf("断点不会命中：%s:%d（该行没有可执行的代码）", rel, line))
+			}
 		}
 	}
+	if total == 0 {
+		s.logDbg("没有断点：程序会一直跑到结束，可以在行号上点一下再重试")
+		return
+	}
+	s.logDbg(fmt.Sprintf("断点已交给调试器：%d 个，其中不会命中 %d 个", total, missed))
 }
 
 func (s *session) action(name string) error {
@@ -334,7 +481,8 @@ func (s *session) stop() {
 		_ = s.cmd.Process.Kill()
 		_, _ = s.cmd.Process.Wait()
 	}
-	s.set(func() { s.status = "exited" })
+	s.set(func() { s.status = "exited"; s.phase = "" })
+	s.logDbg("调试会话已停止")
 }
 
 // Manager 管理每个工程单元最多一个调试会话。
@@ -351,7 +499,7 @@ func (m *Manager) Snapshot(key string) Snapshot {
 	s := m.sessions[key]
 	m.mu.Unlock()
 	if s == nil {
-		return Snapshot{Status: "idle", Frames: []Frame{}, Vars: []Var{}, Output: []string{}}
+		return Snapshot{Status: "idle", Frames: []Frame{}, Vars: []Var{}, Proc: []Line{}, Dbg: []Line{}}
 	}
 	return s.snapshot()
 }
@@ -392,7 +540,14 @@ func (m *Manager) Start(o StartOptions) (Snapshot, error) {
 	// 构建调试副本要几秒到几十秒：先让请求返回，界面看得到「启动中」，不是干等。
 	go func() {
 		if err := s.boot(o); err != nil {
-			s.set(func() { s.status = "failed"; s.errMsg = err.Error() })
+			s.set(func() {
+				// 程序已经停下来时，后面的小错不该把「已暂停」改写成「失败」。
+				if s.status == "starting" {
+					s.status = "failed"
+					s.errMsg = err.Error()
+				}
+				s.phase = ""
+			})
 		}
 	}()
 	return s.snapshot(), nil
@@ -406,14 +561,19 @@ func (s *session) isClosed() bool {
 
 // boot 在后台完成：复制副本 → 生成调试入口 → 带调试信息构建 → 拉起 dlv。
 func (s *session) boot(o StartOptions) error {
+	begin := time.Now()
+	s.setPhase("准备调试副本")
 	if err := prepare(o, s); err != nil {
+		s.logDbg("调试没起来：" + err.Error())
 		return err
 	}
+	s.logDbg(fmt.Sprintf("调试副本已编好，用时 %d 毫秒", time.Since(begin).Milliseconds()))
 	if s.isClosed() {
 		_ = os.RemoveAll(s.dir)
 		return nil
 	}
 	if err := s.launch(o); err != nil {
+		s.logDbg("调试没起来：" + err.Error())
 		return err
 	}
 	if s.isClosed() {
@@ -597,16 +757,24 @@ func copyUnit(src, dst string) error {
 
 // launch 拉起 dlv dap，握手后设断点、放开程序。
 func (s *session) launch(o StartOptions) error {
+	s.setPhase("找空闲端口")
 	port, err := freePort()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(o.DLV, "dap", "--listen", fmt.Sprintf("127.0.0.1:%d", port), "--check-go-version=false")
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	s.setPhase("启动调试器")
+	cmd := exec.Command(o.DLV, "dap", "--listen", addr, "--check-go-version=false")
 	cmd.Dir = s.dir
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("启动调试器失败: %w", err)
 	}
+	s.set(func() {
+		s.endpoint = addr
+		s.pid = cmd.Process.Pid
+	})
+	s.logDbg(fmt.Sprintf("调试器已启动：%s（PID %d）", addr, cmd.Process.Pid))
 	go func() {
 		buf := make([]byte, 4096)
 		for {
@@ -617,7 +785,7 @@ func (s *session) launch(o StartOptions) error {
 					if strings.Contains(ln, "Type 'dlv help'") || strings.Contains(ln, "Delve Debugger") {
 						continue
 					}
-					s.logLine("[dlv] " + ln)
+					s.logDbg("[dlv] " + ln)
 				}
 			}
 			if err != nil {
@@ -627,9 +795,10 @@ func (s *session) launch(o StartOptions) error {
 	}()
 
 	var conn net.Conn
+	s.setPhase("等调试器端口")
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 500*time.Millisecond)
+		c, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
 		if err == nil {
 			conn = c
 			break
@@ -638,13 +807,14 @@ func (s *session) launch(o StartOptions) error {
 	}
 	if conn == nil {
 		_ = cmd.Process.Kill()
-		return fmt.Errorf("调试器端口没起来（%d）", port)
+		return fmt.Errorf("调试器端口没起来（%s）", addr)
 	}
 	s.cmd = cmd
 	s.cli = newDAPClient(conn)
 	s.cli.onEvent = s.handleEvent
 	s.debugg = "dlv dap · " + o.DLV
 
+	s.setPhase("握手")
 	if _, err := s.cli.request("initialize", map[string]any{
 		"clientID": "unionstudiodesigner", "adapterID": "go", "pathFormat": "path",
 		"linesStartAt1": true, "columnsStartAt1": true, "supportsVariableType": true,
@@ -652,6 +822,10 @@ func (s *session) launch(o StartOptions) error {
 	}, 15*time.Second); err != nil {
 		return err
 	}
+
+	s.setPhase("设断点")
+	// 先预置一遍：dlv 一收到 launch 就跑程序，晚设的断点赶不上启动段。
+	s.preLaunchBreakpoints(o.Breakpoints)
 
 	env := debugEnv(o)
 	_ = s.cli.send("launch", map[string]any{
@@ -664,10 +838,15 @@ func (s *session) launch(o StartOptions) error {
 	case <-time.After(15 * time.Second):
 		return fmt.Errorf("调试器没有就绪（没收到 initialized）")
 	}
+	s.setPhase("设断点")
 	s.setBreakpoints(o.Breakpoints)
 	if _, err := s.cli.request("configurationDone", map[string]any{}, 10*time.Second); err != nil {
-		return err
+		// 程序可能已经跑起来了（dlv 有些版本在 launch 时就放开目标）。
+		// 这时候还把它当「调试没起来」就错了：记一行，交给后续事件定状态。
+		s.logDbg("放开程序时调试器回了：" + err.Error())
 	}
+	s.setPhase("")
+	s.logDbg("调试会话就绪：程序已放开")
 	// 停在首行断点时 stopped 事件可能先到，别把「已暂停」改成「运行中」。
 	s.set(func() {
 		if s.status == "starting" {
