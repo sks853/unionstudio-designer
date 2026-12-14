@@ -426,6 +426,11 @@ func answerHost(id, method string, reply func(id, method string, ok bool, result
 		reply(id, method, true, map[string]any{}, "", "")
 	case "plugin.set_enabled", "plugin.remove":
 		reply(id, method, false, nil, "FORBIDDEN", "联调器不允许改其它插件的启停")
+	case "plugin.list":
+		// 联调只跑当前这一个插件，池子是空的；如实说空，别编一个假邻居。
+		reply(id, method, true, map[string]any{"items": []any{}}, "", "")
+	case "plugin.call":
+		reply(id, method, false, nil, "UNSUPPORTED", "联调里只有当前插件在跑，调不到别的插件；要验调用就把它装进平台再试")
 	case "i18n.get":
 		reply(id, method, true, map[string]any{"lang": "zh", "languages": []string{"zh"}}, "", "")
 	default:

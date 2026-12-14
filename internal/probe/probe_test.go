@@ -38,7 +38,7 @@ func buildDemo(t *testing.T) string {
 	dir := filepath.Join(t.TempDir(), "demo")
 	if err := scaffold.Create(dir, scaffold.Spec{
 		ID: "demo", Name: "联调演示", Kind: plugin.KindOneshot,
-		Capabilities: []string{"echo"}, USRoot: usRoot(t),
+		Capabilities: []string{"回显"}, USRoot: usRoot(t),
 	}); err != nil {
 		t.Fatalf("scaffold: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestRunEchoArgs(t *testing.T) {
 	exe := buildDemo(t)
 	res := Run(context.Background(), Options{
 		Exe: exe, Dir: t.TempDir(), Kind: plugin.KindOneshot,
-		Op: "echo", Args: `{"text":"hi"}`, Timeout: 30 * time.Second, PluginID: "demo",
+		Op: "回显", Args: `{"text":"hi"}`, Timeout: 30 * time.Second, PluginID: "demo",
 	})
 	if !res.OK {
 		t.Fatalf("echo 失败: %+v\nstderr=%s", res, res.Stderr)
@@ -147,3 +147,4 @@ func TestRunEchoArgs(t *testing.T) {
 		t.Fatalf("响应里没有回传参数: %+v", res.Frames)
 	}
 }
+

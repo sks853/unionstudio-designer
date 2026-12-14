@@ -1258,6 +1258,8 @@
     var d = S.draft;
     if (!d.ui) d.ui = { mode: 'declarative' };
     if (!Array.isArray(d.capabilities)) d.capabilities = [];
+    // calls 是「允许调哪些插件」，缺省空数组：不写就调不到别家。
+    if (!Array.isArray(d.calls)) d.calls = [];
     if (!Array.isArray(d.config)) d.config = [];
     if (!d.kind) d.kind = 'oneshot';
     if (d.kind === 'service') {
@@ -1327,6 +1329,13 @@
       }).join('') +
       '<input class="dz-chip-in" id="mf-cap-in" placeholder="输入后回车"></div>' +
       '<div style="font-size:10.5px;color:var(--dim2)">「说明」由平台内置应答，其余每个操作都要在这里声明，平台按它放行</div></div>';
+
+    html += '<div class="dz-sec"><h4>可调用的插件</h4><div class="dz-chips" id="mf-calls">' +
+      d.calls.map(function (c, i) {
+        return '<span class="dz-chip">' + esc(c) + '<button data-call-del="' + i + '" title="移除">×</button></span>';
+      }).join('') +
+      '<input class="dz-chip-in" id="mf-call-in" placeholder="插件标识，回车载入"></div>' +
+      '<div style="font-size:10.5px;color:var(--dim2)">用宿主方法 plugin.call 调别家插件时要写在这里；留空表示谁都不调，填 * 表示不限。平台按它放行，没写的一律拒绝</div></div>';
 
     html += '<div class="dz-sec"><h4>参数</h4>';
     if (!d.config.length) {
@@ -1419,6 +1428,29 @@
     host.querySelectorAll('[data-cap-del]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         S.draft.capabilities.splice(Number(btn.dataset.capDel), 1);
+        renderManifest();
+        scheduleManifestSave();
+      });
+    });
+
+    // 可调用的插件：与能力同一套「回车加入、点叉移除」的操作习惯。
+    var callIn = $('mf-call-in');
+    if (callIn) {
+      callIn.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Enter') return;
+        ev.preventDefault();
+        var v = callIn.value.trim().toLowerCase();
+        if (!v) return;
+        if (S.draft.calls.indexOf(v) < 0) S.draft.calls.push(v);
+        renderManifest();
+        scheduleManifestSave();
+        var next = $('mf-call-in');
+        if (next) next.focus();
+      });
+    }
+    host.querySelectorAll('[data-call-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        S.draft.calls.splice(Number(btn.dataset.callDel), 1);
         renderManifest();
         scheduleManifestSave();
       });
