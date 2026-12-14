@@ -219,6 +219,7 @@
       S.collapsed = {};
       renderTree();
       renderTabs();
+      renderBar();
       var has = function (p) { return S.tree.some(function (e) { return !e.dir && e.path === p; }); };
       if (!S.tabs.length) {
         var pick = has('main.go') ? 'main.go' : (has('plugin.json') ? 'plugin.json' : '');
@@ -239,6 +240,13 @@
     var sel = $('dz-ws');
     var one = $('dz-ws-one');
     var list = projects();
+    var sbPath = $('dz-sb-path');
+    // 状态栏左侧写工程目录的绝对路径：多人共用一台机器时，"hello-probe" 这点信息不够。
+    var cur = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].ws === S.ws && list[i].unit === S.unit) { cur = list[i]; break; }
+    }
+    if (sbPath) sbPath.textContent = (cur && cur.path) || '未打开工程';
     // 开始页自带工程入口：顶栏不摆工程控件。
     if (S.start) {
       sel.hidden = true; one.hidden = true;
@@ -265,7 +273,7 @@
   function showStart(on) {
     S.start = !!on;
     $('dz-start').hidden = !on;
-    $('dz-grid').hidden = on;
+    $('dz-work').hidden = on;
     $('dz-ws-new').hidden = on;
     $('dz-ws-open').hidden = on;
     // 开始页本身就是工程入口：顶栏不再重复一个「工程」下拉与关闭。
@@ -1620,6 +1628,7 @@
 
   function doBuild() {
     if (!activeUnitOk()) return Promise.resolve();
+    showPanel('build');
     logLine(stamp('构建 ' + S.unit + ' …'));
     return flushManifest().then(function () { return flushSave(); }).then(function () {
       return post('/build', { ws: S.ws, unit: S.unit });
@@ -1633,6 +1642,7 @@
 
   function doPackage() {
     if (!activeUnitOk()) return Promise.resolve();
+    showPanel('build');
     logLine(stamp('打包 ' + S.unit + ' …'));
     return post('/package', { ws: S.ws, unit: S.unit }).then(function (res) {
       if (res.build && res.build.output) logLine(res.build.output.trim());
@@ -1643,6 +1653,7 @@
 
   function doInstall() {
     if (!activeUnitOk()) return Promise.resolve();
+    showPanel('build');
     logLine(stamp('安装到本实例：构建 → 打包 → 安装 …'));
     return post('/install', { ws: S.ws, unit: S.unit }).then(function (res) {
       if (res.build && res.build.output) logLine(res.build.output.trim());
@@ -1733,12 +1744,19 @@
   // ---------- 运行 / 预览 ----------
 
   // renderRun 画运行面板：状态点、端口、内嵌页面、错误位置、日志。
+  // 运行状态同时写进底部面板和状态栏：不点开面板也能知道插件在不在跑。
+  function setRunBadge(text, cls) {
+    var st = $('dz-run-state');
+    if (st) { st.textContent = text; st.className = 'dz-run-state' + (cls ? ' ' + cls : ''); }
+    var sb = $('dz-sb-run');
+    if (sb) { sb.textContent = text; sb.className = 'dz-sb-item dz-sb-run' + (cls ? ' ' + cls : ''); }
+  }
+
   function renderRun(res) {
     var state = $('dz-run-state'), view = $('dz-run-view'), log = $('dz-run-log'), locs = $('dz-run-locs');
     if (!state || !view) return;
     if (!res) {
-      state.textContent = '未运行';
-      state.className = 'dz-run-state';
+      setRunBadge('未运行', '');
       view.hidden = true;
       if (log) log.textContent = '';
       if (locs) locs.innerHTML = '';
@@ -1760,8 +1778,7 @@
       if (res.port) bits.push('端口 ' + res.port);
       if (res.heartbeats) bits.push('心跳 ' + res.heartbeats);
     }
-    state.textContent = bits.join(' · ');
-    state.className = 'dz-run-state' + (st === 'running' ? ' on' : '') + ((st === 'failed' || (res.error && st !== 'running')) ? ' fail' : '');
+    setRunBadge(bits.join(' · '), st === 'running' ? 'on' : ((st === 'failed' || (res.error && st !== 'running')) ? 'fail' : ''));
 
     var url = res.url || '';
     var frame = $('dz-run-frame');
@@ -1845,8 +1862,7 @@
   function doRun(debug) {
     if (!activeUnitOk()) return Promise.resolve();
     showPanel('run');
-    $('dz-run-state').textContent = '构建中…';
-    $('dz-run-state').className = 'dz-run-state';
+    setRunBadge('构建中…', '');
     return flushManifest().then(function () { return flushSave(); }).then(function () {
       return post('/run', { ws: S.ws, unit: S.unit, debug: !!debug });
     }).then(function (res) {
@@ -2184,13 +2200,38 @@
   }
 
   // ---------- 面板切换 ----------
+  //
+  // 面板分两处停：右栏放"看信息"的（清单 / 调用 / 能力），底部放"看输出"的
+  // （问题 / 构建 / 运行 / 调试）。两处各自记住自己当前那一个，互不顶掉。
+
+  var PANE_OF = {
+    manifest: 'side', probe: 'side', caps: 'side',
+    problems: 'bottom', build: 'bottom', run: 'bottom', debug: 'bottom'
+  };
+  var paneOn = { side: 'manifest', bottom: 'problems' };
+
+  function paneActive(which) { return paneOn[which]; }
 
   function showPanel(name) {
+    var which = PANE_OF[name];
+    if (which) paneOn[which] = name;
+    syncPanes();
+    // 点底部那几个页签就是把底部面板拉出来；否则点了没反应会像坏了。
+    if (which === 'bottom') setFold('bottom', false);
+  }
+
+  // 只同步"哪一页在前"，不改变折叠状态：启动时用它把初始页签点亮。
+  function syncPanes() {
+    var side = paneOn.side, bottom = paneOn.bottom;
     document.querySelectorAll('#dz-ptabs button[data-p]').forEach(function (b) {
-      b.classList.toggle('active', b.dataset.p === name);
+      b.classList.toggle('active', b.dataset.p === side);
+    });
+    document.querySelectorAll('#dz-btabs button[data-p]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.p === bottom);
     });
     document.querySelectorAll('.dz-panel').forEach(function (p) {
-      p.hidden = p.dataset.panel !== name;
+      var w = PANE_OF[p.dataset.panel];
+      p.hidden = p.dataset.panel !== (w === 'bottom' ? bottom : side);
     });
   }
 
@@ -2255,22 +2296,125 @@
   // ---------- 按钮 ----------
 
   // 两栏收纳：折叠后只留 30px 竖条，标题竖排，展开恢复原宽。
-  function bindFold(btnId, cls, label, atRight) {
-    var grid = $('dz-grid'), btn = $(btnId);
-    function apply(folded) {
-      grid.classList.toggle(cls, folded);
-      var expandGlyph = atRight ? '‹' : '›';
-      var foldGlyph = atRight ? '›' : '‹';
-      btn.textContent = folded ? expandGlyph : foldGlyph;
-      btn.title = (folded ? '展开' : '收起') + label;
-      btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
+  // 折叠：左树 / 右栏 / 底部各一个状态，收起后只剩一条竖边（底部剩一行页签），
+  // 点那条边或再点一次就展开。状态记在 localStorage，刷新后还原。
+  var FOLD = {
+    tree: { cls: 'tree-folded', rail: 'dz-tree-rail' },
+    side: { cls: 'side-folded', rail: 'dz-side-rail' },
+    bottom: { cls: 'bottom-folded', rail: null }
+  };
+
+  function setFold(which, folded) {
+    var f = FOLD[which], work = $('dz-work');
+    if (!f || !work) return;
+    work.classList.toggle(f.cls, folded);
+    if (f.rail) {
+      var rail = $(f.rail);
+      if (rail) rail.hidden = !folded;
     }
-    btn.addEventListener('click', function () {
-      apply(!grid.classList.contains(cls));
-      // 折叠改变栏宽后，代码区宽度跟着变，补一次高亮重排对齐。
-      renderHighlight();
+    var btn = $(which === 'tree' ? 'dz-tree-fold' : which === 'side' ? 'dz-side-fold' : 'dz-bottom-fold');
+    if (btn) btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
+    saveLayout();
+    if (which !== 'bottom') renderHighlight();
+  }
+
+  function isFolded(which) {
+    var f = FOLD[which], work = $('dz-work');
+    return !!(f && work && work.classList.contains(f.cls));
+  }
+
+  function bindFold(which) {
+    var f = FOLD[which];
+    var btn = $(which === 'tree' ? 'dz-tree-fold' : which === 'side' ? 'dz-side-fold' : 'dz-bottom-fold');
+    if (btn) btn.addEventListener('click', function () { setFold(which, !isFolded(which)); });
+    if (f.rail) {
+      var rail = $(f.rail);
+      if (rail) rail.addEventListener('click', function () { setFold(which, false); });
+    }
+  }
+
+  // ---------- 分栏尺寸 ----------
+
+  var LAYOUT_KEY = 'usd.layout';
+
+  function layoutVars(work) {
+    var cs = getComputedStyle(work);
+    return {
+      tree: parseInt(cs.getPropertyValue('--w-tree'), 10) || 236,
+      side: parseInt(cs.getPropertyValue('--w-side'), 10) || 392,
+      bottom: parseInt(cs.getPropertyValue('--h-bottom'), 10) || 232
+    };
+  }
+
+  function saveLayout() {
+    try {
+      var work = $('dz-work');
+      if (!work) return;
+      var v = layoutVars(work);
+      v.treeFolded = isFolded('tree');
+      v.sideFolded = isFolded('side');
+      v.bottomFolded = isFolded('bottom');
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(v));
+    } catch (_) {}
+  }
+
+  function loadLayout() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null'); } catch (_) {}
+    var work = $('dz-work');
+    if (!work) return;
+    if (v) {
+      if (v.tree) work.style.setProperty('--w-tree', v.tree + 'px');
+      if (v.side) work.style.setProperty('--w-side', v.side + 'px');
+      if (v.bottom) work.style.setProperty('--h-bottom', v.bottom + 'px');
+    }
+    setFold('tree', !!(v && v.treeFolded));
+    setFold('side', !!(v && v.sideFolded));
+    // 第一次进来底部先收着：编辑区给足，需要看输出时点页签自动拉起。
+    setFold('bottom', v ? !!v.bottomFolded : true);
+  }
+
+  function bindSplitters() {
+    var work = $('dz-work');
+    if (!work) return;
+    document.querySelectorAll('.dz-vsplit, .dz-hsplit').forEach(function (bar) {
+      bar.addEventListener('pointerdown', function (ev) {
+        ev.preventDefault();
+        var which = bar.dataset.split;
+        var start = layoutVars(work);
+        var x0 = ev.clientX, y0 = ev.clientY;
+        var owner = bar;
+        try { bar.setPointerCapture(ev.pointerId); } catch (_) {}
+        bar.classList.add('dragging');
+        document.body.classList.add('dz-resizing');
+
+        function move(e) {
+          if (which === 'tree') {
+            var w = Math.max(150, Math.min(520, start.tree + (e.clientX - x0)));
+            work.style.setProperty('--w-tree', w + 'px');
+            if (isFolded('tree')) setFold('tree', false);
+          } else if (which === 'side') {
+            var w2 = Math.max(220, Math.min(720, start.side - (e.clientX - x0)));
+            work.style.setProperty('--w-side', w2 + 'px');
+            if (isFolded('side')) setFold('side', false);
+          } else {
+            var h = Math.max(120, Math.min(window.innerHeight * 0.7, start.bottom - (e.clientY - y0)));
+            work.style.setProperty('--h-bottom', h + 'px');
+            if (isFolded('bottom')) setFold('bottom', false);
+          }
+        }
+        function up() {
+          owner.classList.remove('dragging');
+          document.body.classList.remove('dz-resizing');
+          document.removeEventListener('pointermove', move);
+          document.removeEventListener('pointerup', up);
+          saveLayout();
+          renderHighlight();
+        }
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', up);
+      });
     });
-    apply(false);
   }
 
   function bindUI() {
@@ -2347,8 +2491,10 @@
       var u = $('dz-run-url').textContent;
       if (u) window.open(u, '_blank');
     });
-    bindFold('dz-tree-fold', 'tree-folded', '文件栏');
-    bindFold('dz-side-fold', 'side-folded', '右侧面板', true);
+    bindFold('tree');
+    bindFold('side');
+    bindFold('bottom');
+    bindSplitters();
     $('dz-issue-btn').addEventListener('click', function () { showPanel('problems'); });
     $('dz-build').addEventListener('click', doBuild);
     $('dz-package').addEventListener('click', doPackage);
@@ -2378,7 +2524,7 @@
       if (ev.key === 'Escape' && !envPop.hidden) setEnvPop(false);
     });
 
-    document.querySelectorAll('#dz-ptabs button[data-p]').forEach(function (b) {
+    document.querySelectorAll('#dz-ptabs button[data-p], #dz-btabs button[data-p]').forEach(function (b) {
       b.addEventListener('click', function () {
         showPanel(b.dataset.p);
         if (b.dataset.p === 'manifest') renderManifest();
@@ -2401,6 +2547,9 @@
 
   bindUI();
   bindEditor();
+  loadLayout();
+  syncPanes();
+  if (!$('dz-problems').innerHTML) $('dz-problems').innerHTML = '<div class="dz-empty">没有问题</div>';
   refresh(false).then(function () {
     renderProbeOps();
     if (S.state && S.state.boot_error) say('示例工程创建失败: ' + S.state.boot_error, true);

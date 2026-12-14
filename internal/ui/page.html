@@ -10,19 +10,25 @@
     <button type="button" class="mini ghost" id="dz-ws-new">新建工程</button>
     <button type="button" class="mini ghost" id="dz-ws-open">打开工程</button>
     <button type="button" class="mini ghost" id="dz-ws-close">关闭</button>
-    <span class="dz-sep"></span>
-    <div class="dz-envbar">
-      <button type="button" class="mini ghost dz-env-toggle" id="dz-env-toggle" aria-expanded="false" aria-controls="dz-env-pop" title="构建环境与索引信息">环境 <span class="dz-caret">▾</span></button>
-      <div class="dz-env-pop" id="dz-env-pop" hidden>
-        <div class="dz-env-head">
-          <span>构建环境</span>
-          <span class="dz-grow"></span>
-          <button type="button" class="dz-pop-x" id="dz-env-close" title="收起">×</button>
+    <span class="dz-grow"></span>
+    <div class="dz-tools">
+      <button type="button" class="dz-ico-btn" id="dz-build" title="构建（Ctrl+B）"><svg viewBox="0 0 16 16"><path d="M10.6 2.4a3.4 3.4 0 0 0-4.3 4.4L2.6 10.5a1.2 1.2 0 0 0 0 1.7l1.2 1.2a1.2 1.2 0 0 0 1.7 0l3.7-3.7a3.4 3.4 0 0 0 4.4-4.3l-2 2-1.9-.4-.4-1.9z"/></svg></button>
+      <button type="button" class="dz-ico-btn go" id="dz-run" title="运行（Ctrl+R）"><svg viewBox="0 0 16 16"><path class="fill" d="M5 3.4l7.8 4.6L5 12.6z"/></svg></button>
+      <button type="button" class="dz-ico-btn" id="dz-debug" title="调试（Ctrl+D）"><svg viewBox="0 0 16 16"><ellipse cx="8" cy="9.2" rx="3" ry="3.8"/><path d="M5 9H2.8M13.2 9H11M5.6 6.2L3.9 4.6M10.4 6.2l1.7-1.6M5.6 12.2l-1.7 1.6M10.4 12.2l1.7 1.6M8 5.4V3.6"/></svg></button>
+      <button type="button" class="dz-ico-btn stop" id="dz-stop" title="停止预览"><svg viewBox="0 0 16 16"><rect class="fill" x="4.4" y="4.4" width="7.2" height="7.2" rx="1.2"/></svg></button>
+      <span class="dz-sep"></span>
+      <div class="dz-envbar">
+        <button type="button" class="dz-ico-btn dz-env-toggle" id="dz-env-toggle" aria-expanded="false" aria-controls="dz-env-pop" title="构建环境与索引"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.3v4.3M8 5.2v.2"/></svg></button>
+        <div class="dz-env-pop" id="dz-env-pop" hidden>
+          <div class="dz-env-head">
+            <span>构建环境</span>
+            <span class="dz-grow"></span>
+            <button type="button" class="dz-pop-x" id="dz-env-close" title="收起">×</button>
+          </div>
+          <dl class="dz-kv" id="dz-env-panel"></dl>
         </div>
-        <dl class="dz-kv" id="dz-env-panel"></dl>
       </div>
     </div>
-    <span class="dz-grow"></span>
   </div>
 
   <section class="dz-start" id="dz-start" hidden>
@@ -36,61 +42,94 @@
     <div class="dz-start-list" id="dz-start-list"></div>
   </section>
 
-  <div class="dz-grid" id="dz-grid" hidden>
-    <section class="dz-tree" id="dz-tree-pane">
-      <div class="dz-tree-head">
-        <span class="dz-tree-title" id="dz-tree-title">文件</span>
-        <span class="dz-grow"></span>
-        <button type="button" class="dz-fold" id="dz-file-new" title="新建文件">＋</button>
-        <button type="button" class="dz-fold" id="dz-tree-fold" title="收起文件栏" aria-expanded="true">‹</button>
-      </div>
-      <div class="dz-tree-body" id="dz-tree"></div>
-    </section>
-
-    <section class="dz-editor">
-      <div class="dz-tabs" id="dz-tabs"></div>
-      <div class="dz-code">
-        <div class="dz-gutter" id="dz-gutter"></div>
-        <div class="dz-layer">
-          <pre class="dz-hl" id="dz-hl" aria-hidden="true"></pre>
-          <textarea id="dz-ta" spellcheck="false" autocomplete="off" aria-label="代码"></textarea>
+  <div class="dz-work" id="dz-work" hidden>
+    <div class="dz-main">
+      <section class="dz-tree" id="dz-tree-pane">
+        <div class="dz-tree-head">
+          <span class="dz-tree-title" id="dz-tree-title">文件</span>
+          <span class="dz-grow"></span>
+          <button type="button" class="dz-ico-btn sm" id="dz-file-new" title="新建文件"><svg viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg></button>
+          <button type="button" class="dz-ico-btn sm" id="dz-tree-fold" title="收起文件栏" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M9.6 3.4L5 8l4.6 4.6"/></svg></button>
         </div>
-      </div>
-      <div class="dz-status">
-        <span class="dz-pos" id="dz-pos">1:1</span>
-        <span class="dz-lang" id="dz-lang">-</span>
-        <span class="dz-grow"></span>
-        <button type="button" class="dz-issue-btn" id="dz-issue-btn"><b id="dz-issue-count">0</b> 问题</button>
-        <button type="button" class="mini primary" id="dz-run" title="构建并在沙箱里运行（Ctrl+R）">运行</button>
-        <button type="button" class="mini ghost" id="dz-debug" title="以调试模式运行，保留日志与错误位置">调试</button>
-        <button type="button" class="mini ghost" id="dz-stop" title="停止预览进程">停止</button>
-      </div>
-    </section>
+        <div class="dz-tree-body" id="dz-tree"></div>
+        <button type="button" class="dz-rail" id="dz-tree-rail" title="展开文件栏" hidden><span>文件</span></button>
+      </section>
 
-    <aside class="dz-side" id="dz-side">
-      <div class="dz-ptabs" id="dz-ptabs">
-        <button type="button" data-p="manifest" class="active">清单</button>
+      <div class="dz-vsplit" data-split="tree" title="拖动调整文件栏宽度"></div>
+
+      <section class="dz-editor">
+        <div class="dz-tabs" id="dz-tabs"></div>
+        <div class="dz-code">
+          <div class="dz-gutter" id="dz-gutter"></div>
+          <div class="dz-layer">
+            <pre class="dz-hl" id="dz-hl" aria-hidden="true"></pre>
+            <textarea id="dz-ta" spellcheck="false" autocomplete="off" aria-label="代码"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <div class="dz-vsplit" data-split="side" title="拖动调整右栏宽度"></div>
+
+      <aside class="dz-side" id="dz-side">
+        <div class="dz-ptabs" id="dz-ptabs">
+          <button type="button" data-p="manifest" class="active">清单</button>
+          <button type="button" data-p="probe">调用</button>
+          <button type="button" data-p="caps">能力</button>
+          <span class="dz-grow"></span>
+          <button type="button" class="dz-ico-btn sm" id="dz-side-fold" title="收起右栏" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M6.4 3.4L11 8l-4.6 4.6"/></svg></button>
+        </div>
+        <div class="dz-panels">
+          <div class="dz-panel" data-panel="manifest">
+            <div class="dz-manifest" id="dz-manifest"></div>
+          </div>
+
+          <div class="dz-panel" data-panel="probe" hidden>
+            <div class="dz-probe-hint">模拟平台给插件发一条请求，看握手、响应与退出码；不需要安装到平台。「说明」是平台内置请求，用来读插件名称与能力；其余是插件自己声明的操作。</div>
+            <div class="dz-form">
+              <div class="dz-field">
+                <label for="dz-op">操作</label>
+                <select id="dz-op"></select>
+              </div>
+              <div class="dz-field">
+                <label for="dz-args">参数（JSON，原样作为 data 传给插件）</label>
+                <textarea id="dz-args" rows="3" placeholder='{"hello":"world"}'></textarea>
+              </div>
+              <label class="chk"><input type="checkbox" id="dz-badcookie"><span>错误握手凭证（验证拒绝路径）</span></label>
+              <div class="dz-actions">
+                <button type="button" class="mini primary" id="dz-probe-run">发送一帧</button>
+              </div>
+            </div>
+            <div class="dz-probe-sum" id="dz-probe-sum"></div>
+            <div class="dz-trace" id="dz-trace"></div>
+          </div>
+
+          <div class="dz-panel" data-panel="caps" hidden>
+            <div class="dz-caps-hint">插件通过宿主向平台要能力和通道；这一列是当前这一版真正注册了的方法，打开就是最新的，不靠文档同步。</div>
+            <div class="dz-caps" id="dz-caps"></div>
+          </div>
+        </div>
+        <button type="button" class="dz-rail" id="dz-side-rail" title="展开右栏" hidden><span>清单</span></button>
+      </aside>
+    </div>
+
+    <div class="dz-hsplit" data-split="bottom" title="拖动调整底部高度"></div>
+
+    <section class="dz-bottom" id="dz-bottom">
+      <div class="dz-btabs" id="dz-btabs">
         <button type="button" data-p="problems">问题</button>
         <button type="button" data-p="build">构建</button>
         <button type="button" data-p="run">运行</button>
         <button type="button" data-p="debug">调试</button>
-        <button type="button" data-p="probe">调用</button>
-        <button type="button" data-p="caps">能力</button>
         <span class="dz-grow"></span>
-        <button type="button" class="dz-fold" id="dz-side-fold" title="收起右侧面板" aria-expanded="true">›</button>
+        <button type="button" class="dz-ico-btn sm" id="dz-bottom-fold" title="收起底部面板" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M3.4 9.6L8 5l4.6 4.6"/></svg></button>
       </div>
-      <div class="dz-panels">
-        <div class="dz-panel" data-panel="manifest">
-          <div class="dz-manifest" id="dz-manifest"></div>
-        </div>
-
+      <div class="dz-panels dz-bpanels">
         <div class="dz-panel" data-panel="problems" hidden>
           <div class="dz-problems" id="dz-problems"></div>
         </div>
 
         <div class="dz-panel" data-panel="build" hidden>
           <div class="dz-actions">
-            <button type="button" class="mini" id="dz-build">构建</button>
             <button type="button" class="mini" id="dz-package">打包</button>
             <button type="button" class="mini primary" id="dz-install">安装到本实例</button>
           </div>
@@ -128,7 +167,6 @@
             <span class="dz-run-state" id="dz-dbg-state">未在调试</span>
           </div>
           <div class="dz-dbg-meta" id="dz-dbg-meta">调试端点 — · 调试器 — · 程序 —</div>
-          <div class="dz-dbg-hint">在行号上点一下设断点（红点），再「开始调试」。调试跑在沙箱副本里，改工程不受影响。</div>
           <div class="dz-dbg-cols">
             <div class="dz-dbg-col">
               <h4>调用栈</h4>
@@ -149,33 +187,18 @@
             <pre class="dz-log dz-cons-body" id="dz-dbg-log" hidden></pre>
           </div>
         </div>
-
-        <div class="dz-panel" data-panel="probe" hidden>
-          <div class="dz-probe-hint">模拟平台给插件发一条请求，看握手、响应与退出码；不需要安装到平台。「说明」是平台内置请求，用来读插件名称与能力；其余是插件自己声明的操作。</div>
-          <div class="dz-form">
-            <div class="dz-field">
-              <label for="dz-op">操作</label>
-              <select id="dz-op"></select>
-            </div>
-            <div class="dz-field">
-              <label for="dz-args">参数（JSON，原样作为 data 传给插件）</label>
-              <textarea id="dz-args" rows="3" placeholder='{"hello":"world"}'></textarea>
-            </div>
-            <label class="chk"><input type="checkbox" id="dz-badcookie"><span>错误握手凭证（验证拒绝路径）</span></label>
-            <div class="dz-actions">
-              <button type="button" class="mini primary" id="dz-probe-run">发送一帧</button>
-            </div>
-          </div>
-          <div class="dz-probe-sum" id="dz-probe-sum"></div>
-          <div class="dz-trace" id="dz-trace"></div>
-        </div>
-
-        <div class="dz-panel" data-panel="caps" hidden>
-          <div class="dz-caps-hint">插件通过宿主向平台要能力和通道；这一列是当前这一版真正注册了的方法，打开就是最新的，不靠文档同步。</div>
-          <div class="dz-caps" id="dz-caps"></div>
-        </div>
       </div>
-    </aside>
+    </section>
+  </div>
+
+  <div class="dz-sb" id="dz-statusbar">
+    <span class="dz-sb-item dz-sb-path" id="dz-sb-path">未打开工程</span>
+    <span class="dz-grow"></span>
+    <span class="dz-sb-item" id="dz-sb-run">未运行</span>
+    <span class="dz-sb-item" id="dz-pos">1:1</span>
+    <span class="dz-sb-item" id="dz-lang">-</span>
+    <span class="dz-sb-item">UTF-8</span>
+    <button type="button" class="dz-sb-btn" id="dz-issue-btn"><b id="dz-issue-count">0</b> 问题</button>
   </div>
 
   <div class="dz-modal" id="dz-modal" hidden>

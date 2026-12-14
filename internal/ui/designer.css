@@ -41,18 +41,78 @@
 .dz-env-pop .dz-kv { grid-template-columns: 96px 1fr; }
 .dz-grow { flex: 1; }
 
-/* ---------- 三栏：文件 / 编辑器 / 右侧面板 ---------- */
+/* ---------- 工具栏（右上角图标按钮） ---------- */
 
-.dz-grid {
+.dz-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+.dz-ico-btn {
+  width: 28px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: 5px; background: transparent;
+  color: var(--dim); padding: 0; cursor: pointer;
+}
+.dz-ico-btn:hover { color: var(--txt); background: var(--panel2); border-color: var(--line2); }
+.dz-ico-btn:active { background: var(--panel3); }
+.dz-ico-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.dz-ico-btn.go { color: #59c37a; }
+.dz-ico-btn.go:hover { color: #6fd68f; }
+.dz-ico-btn.stop { color: #c96e78; }
+.dz-ico-btn.stop:hover { color: var(--err); }
+.dz-ico-btn.sm { width: 22px; height: 20px; }
+.dz-ico-btn svg {
+  width: 16px; height: 16px; display: block;
+  fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round;
+}
+.dz-ico-btn.sm svg { width: 14px; height: 14px; stroke-width: 1.7; }
+.dz-ico-btn svg .fill { fill: currentColor; stroke: none; }
+
+/* ---------- 工作区：上左右中 + 底部 ---------- */
+
+.dz-work {
   flex: 1; min-height: 0;
-  --w-tree: 236px; --w-side: 392px;
-  display: grid; grid-template-columns: var(--w-tree) minmax(0, 1fr) var(--w-side); gap: 10px;
+  --w-tree: 236px; --w-side: 392px; --h-bottom: 232px;
+  display: flex; flex-direction: column; gap: 6px;
 }
-.dz-grid.tree-folded { --w-tree: 30px; }
-.dz-grid.side-folded { --w-side: 30px; }
+.dz-main { flex: 1; min-height: 0; display: flex; gap: 6px; }
 @media (max-width: 1360px) {
-  .dz-grid { --w-tree: 198px; --w-side: 330px; }
+  .dz-work { --w-tree: 198px; --w-side: 330px; --h-bottom: 200px; }
 }
+
+/* 拖动条：视觉上是一道缝，鼠标进来才亮。 */
+.dz-vsplit { flex: none; width: 6px; cursor: col-resize; border-radius: 3px; }
+.dz-hsplit { flex: none; height: 6px; cursor: row-resize; border-radius: 3px; }
+.dz-vsplit:hover, .dz-hsplit:hover, .dz-vsplit.dragging, .dz-hsplit.dragging {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.dz-resizing, .dz-resizing * { cursor: inherit !important; user-select: none !important; }
+
+.dz-tree, .dz-editor, .dz-side, .dz-bottom {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+}
+.dz-tree { width: var(--w-tree); flex: none; }
+.dz-side { width: var(--w-side); flex: none; }
+.dz-editor { flex: 1; min-width: 0; }
+.dz-bottom { height: var(--h-bottom); flex: none; }
+
+/* 折叠态：只剩一条竖边，点一下就回来。 */
+.dz-work.tree-folded .dz-tree { width: 30px; }
+.dz-work.side-folded .dz-side { width: 30px; }
+.dz-work.bottom-folded .dz-bottom { height: 30px; }
+.dz-work.bottom-folded .dz-bottom .dz-panels { display: none; }
+.dz-work.bottom-folded .dz-btabs { border-bottom: 0; }
+.dz-work.bottom-folded .dz-hsplit { display: none; }
+.dz-work.tree-folded .dz-tree-head, .dz-work.tree-folded .dz-tree-body { display: none; }
+.dz-work.side-folded .dz-ptabs, .dz-work.side-folded .dz-panels { display: none; }
+
+.dz-rail {
+  flex: 1; width: 100%; border: 0; background: transparent; color: var(--dim);
+  display: flex; align-items: flex-start; justify-content: center; padding: 10px 0; cursor: pointer;
+}
+.dz-rail span { writing-mode: vertical-rl; font-size: 11px; letter-spacing: .18em; }
+.dz-rail:hover { color: var(--txt); background: var(--panel2); }
+.dz-rail[hidden] { display: none; }
+/* 底部收着时箭头朝上（展开），开着时朝下（收起）。 */
+#dz-bottom-fold svg { transition: transform .12s ease; }
+#dz-bottom-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
 
 .dz-tree, .dz-editor, .dz-side {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
@@ -165,28 +225,47 @@
 :root[data-theme="light"] .dz-hl .n { color: #a86a12; }
 :root[data-theme="light"] .dz-hl .t { color: #2f6ad4; }
 
-.dz-status {
-  flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 10px;
+/* ---------- 状态栏 ---------- */
+
+.dz-sb {
+  flex: none; display: flex; align-items: center; gap: 12px; padding: 0 10px; height: 26px;
   border-top: 1px solid var(--line); background: var(--bg2);
   font-family: var(--mono); font-size: 10.5px; color: var(--dim2);
 }
-.dz-issue-btn {
-  border: 1px solid var(--line2); background: transparent; color: var(--dim);
-  padding: 2px 8px; border-radius: 20px; font-size: 10.5px;
+.dz-sb-item { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dz-sb-path { color: var(--dim); min-width: 0; }
+.dz-sb-run.on { color: var(--ok, #59c37a); }
+.dz-sb-run.fail { color: var(--err); }
+.dz-sb-btn {
+  border: 0; background: transparent; color: var(--dim2); font: inherit; cursor: pointer;
+  padding: 0; white-space: nowrap;
 }
-.dz-issue-btn.has { color: var(--warn); border-color: rgba(242,181,68,.4); }
+.dz-sb-btn:hover { color: var(--warn); }
+.dz-sb-btn.has { color: var(--warn); }
 
-/* ---------- 右侧面板 ---------- */
+/* ---------- 右侧 / 底部面板 ---------- */
 
-.dz-ptabs { display: flex; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
-.dz-ptabs button {
+.dz-ptabs, .dz-btabs { display: flex; gap: 2px; padding: 5px 6px 0; border-bottom: 1px solid var(--line); flex: none; align-items: center; }
+.dz-ptabs { flex-wrap: wrap; }
+.dz-ptabs button, .dz-btabs button {
   border: 1px solid transparent; border-bottom: 0; background: transparent; color: var(--dim);
   padding: 5px 10px; font-size: 11.5px; border-radius: 6px 6px 0 0;
 }
-.dz-ptabs button:hover { color: var(--txt); background: var(--panel2); }
-.dz-ptabs button.active { color: var(--txt); background: var(--panel2); border-color: var(--line); }
+.dz-ptabs button:hover, .dz-btabs button:hover { color: var(--txt); background: var(--panel2); }
+.dz-ptabs button.active, .dz-btabs button.active { color: var(--txt); background: var(--panel2); border-color: var(--line); }
+/* 页签条里的图标按钮要盖掉页签自己的内边距，否则内容被挤成 0 宽。 */
+.dz-ptabs .dz-ico-btn, .dz-btabs .dz-ico-btn {
+  margin-bottom: 3px; padding: 0; width: 24px; height: 21px; border-radius: 4px;
+}
 .dz-panels { flex: 1; min-height: 0; overflow: auto; }
 .dz-panel { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+/* 底部面板横向铺开：日志、控制台读起来更舒服。 */
+.dz-bpanels .dz-panel { padding: 10px 12px; }
+.dz-bpanels .dz-log { max-height: none; flex: 1; min-height: 0; overflow: auto; }
+.dz-bpanels .dz-dbg-cols { flex-direction: row; gap: 12px; }
+.dz-bpanels .dz-dbg-col { flex: 1; }
+.dz-bpanels .dz-stack, .dz-bpanels .dz-vars { max-height: 160px; }
+.dz-bpanels .dz-cons { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* ---------- 运行 / 预览 ---------- */
 
@@ -247,7 +326,7 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .dz-run-view iframe {
-  width: 100%; height: 340px; border: 1px solid var(--line); border-radius: 6px;
+  width: 100%; height: 240px; border: 1px solid var(--line); border-radius: 6px;
   background: #fff;
 }
 .dz-run-locs { display: flex; flex-direction: column; gap: 4px; }
@@ -414,45 +493,7 @@
   background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius-sm);
   font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: pre-wrap;
 }
-/* ---------- 左右两栏收纳（折叠成竖条） ---------- */
-
-.dz-fold {
-  display: grid; place-items: center; width: 18px; height: 18px; padding: 0; flex: none;
-  background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
-  color: var(--dim2); font-size: 12px; line-height: 1; cursor: pointer;
-}
-.dz-fold:hover { color: var(--txt); border-color: var(--line3); background: var(--hl); }
-.dz-fold:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
-
-.dz-grid.tree-folded .dz-tree-head {
-  flex-direction: column; align-items: center; justify-content: flex-start;
-  gap: 8px; padding: 8px 0; border-bottom: 0;
-  flex: 1 1 auto; height: 100%; min-height: 0; overflow: hidden;
-}
-.dz-grid.tree-folded .dz-tree-head > .dz-grow { display: none; }
-.dz-grid.tree-folded .dz-tree-title {
-  writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 1px;
-  max-height: 100%; min-height: 0; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; color: var(--txt); font-weight: 550;
-}
-.dz-grid.tree-folded #dz-file-new { display: none; }
-.dz-grid.tree-folded .dz-tree-body { display: none; }
-.dz-grid.tree-folded .dz-tree { cursor: default; }
-
-/* 右侧面板收起：标签竖排成一条，内容区隐藏 */
-.dz-grid.side-folded .dz-ptabs {
-  flex-direction: column; align-items: center; flex-wrap: nowrap;
-  gap: 8px; padding: 8px 0; height: 100%; overflow: hidden;
-}
-.dz-grid.side-folded .dz-ptabs > .dz-grow { display: none; }
-.dz-grid.side-folded .dz-ptabs button:not(.active):not(.dz-fold) { display: none; }
-.dz-grid.side-folded .dz-ptabs button.active {
-  writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 1px;
-  border: 0; background: transparent; padding: 0; margin: 0;
-  flex: none; min-height: 0; max-height: none; overflow: hidden; white-space: nowrap;
-}
-.dz-grid.side-folded #dz-side-fold { order: -1; }
-.dz-grid.side-folded .dz-panels { display: none; }
+/* ---------- 开始页 ---------- */
 
 /* 清单里的多行字段：随内容长高，不出现内部滚动条 */
 .dz-field textarea.dz-auto {
@@ -460,7 +501,7 @@
 }
 
 /* 开始页：未打开工程时替代工作台，历史工程按卡片铺开 */
-.dz-grid[hidden], .dz-start[hidden] { display: none !important; }
+.dz-work[hidden], .dz-start[hidden] { display: none !important; }
 .dz-start {
   flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
