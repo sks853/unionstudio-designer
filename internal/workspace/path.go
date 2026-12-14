@@ -23,6 +23,7 @@ var textExts = map[string]bool{
 	".go": true, ".mod": true, ".sum": true, ".json": true, ".html": true,
 	".css": true, ".js": true, ".md": true, ".txt": true, ".tmpl": true,
 	".yml": true, ".yaml": true, ".toml": true, ".gitignore": true, ".svg": true,
+	".uspp": true,
 }
 
 // SafeJoin 把工作区内的相对路径解析成绝对路径，并挡住越界。
@@ -121,8 +122,8 @@ func Tree(root string, limit int) ([]Entry, error) {
 			return nil
 		}
 		name := d.Name()
-		if !d.IsDir() && name == MetaFile {
-			return nil // 工作区元文件是设计器自己的，不出现在工程文件树里
+		if !d.IsDir() && strings.EqualFold(name, legacyMeta) {
+			return nil // 旧版工作区元文件已废弃，不再出现在工程文件树里
 		}
 		if d.IsDir() {
 			if name == ".designer" || name == ".git" || name == "node_modules" || name == "bin" {

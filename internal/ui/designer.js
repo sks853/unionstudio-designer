@@ -422,17 +422,19 @@
     return '';
   }
 
-  // browseProjectDir 用平台的文件系统选择器挑目录，不再让用户在弹窗里手打路径。
+  // browseProjectDir 用平台的文件系统选择器挑工程：选 .uspp 文件或它的目录都行。
   function browseProjectDir() {
-    if (!window.USPicker || !window.USPicker.pickDir) {
-      say('当前页面没有目录浏览器，无法选择文件夹', true);
+    if (!window.USPicker || !window.USPicker.open) {
+      say('当前页面没有文件浏览器，无法选择工程', true);
       return;
     }
     var base = (S.state && S.state.root) ? S.state.root + '\\projects' : '';
-    window.USPicker.pickDir({
+    window.USPicker.open({
       target: 'local',
-      title: '选择插件工程目录',
+      mode: 'any',
+      title: '选择插件工程（.uspp）',
       fsUrl: '/api/designer/fs',
+      filters: [{ name: '插件工程（.uspp）', ext: ['uspp'] }],
       // 起点是工程仓；「主目录」按钮认已打开的工程，没开工程才回到工程仓。
       start: base,
       home: openedProjectDir() || base

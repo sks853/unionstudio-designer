@@ -126,7 +126,7 @@ func (m *Module) handleWorkspaceCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": refOf(ws.Root()), "path": ws.Root()})
 }
 
-// handleWorkspaceOpen 打开一个已有目录：它必须带 designer.workspace.json。
+// handleWorkspaceOpen 打开一个已有工程：可以给工程目录，也可以直接给 .uspp 文件。
 func (m *Module) handleWorkspaceOpen(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Path string `json:"path"`
@@ -140,6 +140,8 @@ func (m *Module) handleWorkspaceOpen(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad_params", "路径不能为空")
 		return
 	}
+	// 选中工程文件与选中工程目录等价。
+	path = workspace.DirOf(path)
 	if !filepath.IsAbs(path) {
 		// 相对路径先按实例根解析，再按 run\projects 解析：占位提示里两种写法都有人试。
 		for _, base := range []string{m.opts.Root, filepath.Join(m.opts.Root, "projects")} {
@@ -154,6 +156,14 @@ func (m *Module) handleWorkspaceOpen(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	path = filepath.Clean(path)
+	// 目录里没有 .uspp 但确实是插件工程（带 plugin.json）时直接收编：
+	// 「打开工程」指向任何一个插件目录或它的旧元文件都能打开，不会得到空工程。
+	if _, err := workspace.Load(path); err != nil {
+		if _, aerr := workspace.Adopt(path); aerr != nil {
+			fail(w, http.StatusBadRequest, "open_failed", err.Error())
+			return
+		}
+	}
 	// 已经登记过的目录直接返回它：重复「打开工程」不该报错，也不该多出一张卡片。
 	for _, ref := range m.store.List() {
 		if filepath.Clean(ref.Path) == path {
@@ -162,13 +172,6 @@ func (m *Module) handleWorkspaceOpen(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ws, err := m.store.Register(path)
-	if err != nil {
-		// 目录里没有工作区元文件但已经是插件工程（带 plugin.json）时直接收编，
-		// 这样「打开工程」可以直接指向任何一个插件目录。
-		if _, aerr := workspace.Adopt(path); aerr == nil {
-			ws, err = m.store.Register(path)
-		}
-	}
 	if err != nil {
 		fail(w, http.StatusBadRequest, "open_failed", err.Error())
 		return
@@ -241,9 +244,14 @@ func (m *Module) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "reload_failed", err.Error())
 		return
 	}
-	unit := workspace.Unit{ID: id, Type: req.Type, Dir: ".", Label: name}
+	unit := workspace.Unit{ID: id, Type: req.Type, Dir: ".", Label: name, Manifest: "plugin.json"}
 	if unit.Type == "" {
 		unit.Type = workspace.UnitUSPlugin
+	}
+	// 插件属性同时记进工程文件：以后打开 .uspp 不必先读清单才知道这是什么形态。
+	unit.Kind = spec.Kind
+	if unit.Type != workspace.UnitUSPage {
+		unit.Entry = scaffold.ExeName(id)
 	}
 	if err := ws2.AddUnit(unit); err != nil {
 		fail(w, http.StatusInternalServerError, "register_failed", err.Error())
@@ -369,9 +377,15 @@ func (m *Module) handleUnitCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "reload_failed", err.Error())
 		return
 	}
-	unit := workspace.Unit{ID: req.ID, Type: req.Type, Dir: "units/" + req.ID, Label: spec.Name}
+	unit := workspace.Unit{
+		ID: req.ID, Type: req.Type, Dir: "units/" + req.ID, Label: spec.Name,
+		Manifest: "plugin.json", Kind: spec.Kind,
+	}
 	if unit.Type == "" {
 		unit.Type = workspace.UnitUSPlugin
+	}
+	if unit.Type != workspace.UnitUSPage {
+		unit.Entry = scaffold.ExeName(req.ID)
 	}
 	if err := ws2.AddUnit(unit); err != nil {
 		fail(w, http.StatusInternalServerError, "register_failed", err.Error())

@@ -31,7 +31,13 @@ func TestCreateAndReload(t *testing.T) {
 		t.Fatalf("目录名应来自工作区名称: %s", ws.Root())
 	}
 	if _, err := os.Stat(ws.MetaPath()); err != nil {
-		t.Fatalf("元文件未生成: %v", err)
+		t.Fatalf("工程文件未生成: %v", err)
+	}
+	if got := filepath.Base(ws.File()); got != "测试-工作区"+FileExt {
+		t.Fatalf("工程文件应叫 <目录名>%s，实际 %s", FileExt, got)
+	}
+	if _, err := Load(ws.File()); err != nil {
+		t.Fatalf("按工程文件直接打开: %v", err)
 	}
 
 	u := Unit{ID: "demo", Type: UnitUSPlugin, Dir: "units/demo", Label: "演示", CreatedAt: Now()}
