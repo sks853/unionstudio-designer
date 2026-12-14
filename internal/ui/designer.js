@@ -533,7 +533,12 @@
   function saveActive(force, quiet) {
     var t = activeTab();
     if (!t) return Promise.resolve();
-    if (t.editable === false) { say('main.go 是设计器生成的入口，业务写在 plugin.go', false); return Promise.resolve(); }
+    if (t.editable === false) {
+      // 自动保存/关闭工程也会走到这里，别把这条提示当成“出错”弹给用户；
+      // 只有用户主动保存只读文件时才提示。
+      if (!quiet) say('main.go 是设计器生成的入口，业务写在 plugin.go', false);
+      return Promise.resolve();
+    }
     if (!t.dirty) return Promise.resolve();
     var path = t.path, content = t.content;
     return api('/file', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, path: path, content: content, base_mtime: force ? '' : (t.mtime || '') }) })
