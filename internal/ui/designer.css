@@ -362,3 +362,11 @@
 .dz-start-row:hover .dz-start-del { opacity: 1; }
 
 .dz-bar .mini[hidden] { display: none; }
+
+/* 入口文件：设计器生成，只读，带「入口」标记 */
+.dz-node.entry .nm { color: var(--txt); }
+.dz-entry-tag {
+  margin-left: auto; font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 4px;
+  color: var(--dim2); border: 1px solid var(--line); white-space: nowrap;
+}
+.dz-code textarea[readonly] { color: var(--dim2); caret-color: transparent; }

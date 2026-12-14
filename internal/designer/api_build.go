@@ -43,6 +43,11 @@ func (m *Module) handleBuild(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "gomod_failed", err.Error())
 		return
 	}
+	// 入口文件归设计器所有：作者误改或误删都在构建前拉回正轨。
+	if err := scaffold.EnsureEntry(dir, st.Manifest); err != nil {
+		fail(w, http.StatusInternalServerError, "entry_failed", err.Error())
+		return
+	}
 	res := m.run.Build(r.Context(), dir, st.Manifest.Entry)
 	writeJSON(w, http.StatusOK, res)
 }
@@ -71,6 +76,10 @@ func (m *Module) handlePackage(w http.ResponseWriter, r *http.Request) {
 	if st.Manifest.Entry != "" {
 		if err := scaffold.EnsureGoMod(dir, st.Manifest.ID, m.opts.USRoot); err != nil {
 			fail(w, http.StatusInternalServerError, "gomod_failed", err.Error())
+			return
+		}
+		if err := scaffold.EnsureEntry(dir, st.Manifest); err != nil {
+			fail(w, http.StatusInternalServerError, "entry_failed", err.Error())
 			return
 		}
 		build = m.run.Build(r.Context(), dir, st.Manifest.Entry)
@@ -118,6 +127,10 @@ func (m *Module) handleInstall(w http.ResponseWriter, r *http.Request) {
 	if mf.Entry != "" {
 		if err := scaffold.EnsureGoMod(dir, mf.ID, m.opts.USRoot); err != nil {
 			fail(w, http.StatusInternalServerError, "gomod_failed", err.Error())
+			return
+		}
+		if err := scaffold.EnsureEntry(dir, mf); err != nil {
+			fail(w, http.StatusInternalServerError, "entry_failed", err.Error())
 			return
 		}
 		build = m.run.Build(r.Context(), dir, mf.Entry)

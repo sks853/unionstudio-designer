@@ -154,11 +154,16 @@ func Create(dir string, spec Spec) error {
 			return err
 		}
 	} else {
-		tmpl := oneshotTmpl
+		tmpl := pluginTmpl
 		if spec.Kind == KindService {
-			tmpl = serviceTmpl
+			tmpl = pluginServiceTmpl
 		}
-		if err := writeGo(filepath.Join(dir, "main.go"), tmpl, spec); err != nil {
+		// 作者文件：业务回调都写在这里。
+		if err := writeGo(filepath.Join(dir, "plugin.go"), tmpl, spec); err != nil {
+			return err
+		}
+		// 入口文件：由设计器生成并维护，作者不改。
+		if err := WriteEntry(dir, spec.Kind, spec.ID); err != nil {
 			return err
 		}
 	}
@@ -169,6 +174,34 @@ func Create(dir string, spec Spec) error {
 		return err
 	}
 	return workspace.WriteFileAtomic(filepath.Join(dir, ".gitignore"), []byte("# 构建产物与工作区缓存\n*.exe\n"+spec.ID+"\n.designer/\n"))
+}
+
+// EntryFile 是设计器拥有的进程入口文件名；编辑器里只读，构建前重写。
+const EntryFile = "main.go"
+
+// EntryOwned 判断某个相对路径是不是设计器维护的入口文件。
+func EntryOwned(rel string) bool {
+	return strings.EqualFold(filepath.ToSlash(rel), EntryFile)
+}
+
+// WriteEntry 按形态重写入口文件：一次性调 Run，常驻调 RunService。
+func WriteEntry(dir, kind, id string) error {
+	tmpl := entryTmpl
+	if kind == plugin.KindService {
+		tmpl = entryServiceTmpl
+	}
+	if err := writeGo(filepath.Join(dir, EntryFile), tmpl, Spec{ID: id, Kind: kind}); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EnsureEntry 在构建前把入口文件拉回正轨：作者误改、误删都能自动恢复。
+func EnsureEntry(dir string, mf *plugin.Manifest) error {
+	if mf == nil || mf.Entry == "" {
+		return nil
+	}
+	return WriteEntry(dir, mf.Kind, mf.ID)
 }
 
 func marshalJSON(v any) ([]byte, error) {
@@ -215,7 +248,7 @@ func writeTemplate(path, tmpl string, spec Spec) error {
 }
 
 func writeGo(path, tmpl string, spec Spec) error {
-	t, err := template.New("main.go").Parse(tmpl)
+	t, err := template.New(filepath.Base(path)).Parse(tmpl)
 	if err != nil {
 		return err
 	}
@@ -225,7 +258,7 @@ func writeGo(path, tmpl string, spec Spec) error {
 	}
 	formatted, err := format.Source(buf.Bytes())
 	if err != nil {
-		return fmt.Errorf("生成的 main.go 不是合法 Go 代码: %w", err)
+		return fmt.Errorf("生成的 %s 不是合法 Go 代码: %w", filepath.Base(path), err)
 	}
 	return workspace.WriteFileAtomic(path, formatted)
 }
@@ -237,7 +270,10 @@ func readme(s Spec) string {
 	if len(s.Capabilities) > 0 {
 		fmt.Fprintf(&b, "- 能力：%s\n", strings.Join(s.Capabilities, ", "))
 	}
-	b.WriteString("\n在 UnionStudio Designer 里点「构建 → 联调 → 安装」即可完成一次闭环；\n")
-	b.WriteString("也可以直接在本目录执行 `go build -o " + ExeName(s.ID) + " .`。\n")
+	if s.Kind != KindPage {
+		b.WriteString("\n业务写在 `plugin.go`：Describe 给元信息，Handle 应答请求，常驻形态还有 Start / Stop / Status。\n")
+		b.WriteString("`main.go` 是设计器生成的入口（`sdk.Run` / `sdk.RunService`），每次构建都会重写，不要手改。\n")
+	}
+	b.WriteString("\n在 UnionStudio Designer 里点「构建 → 联调 → 安装」即可完成一次闭环。\n")
 	return b.String()
 }

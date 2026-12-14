@@ -38,7 +38,7 @@ func TestCreateOneshot(t *testing.T) {
 	if err := Create(dir, spec); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	for _, name := range []string{"plugin.json", "main.go", "go.mod", "README.md", ".gitignore"} {
+	for _, name := range []string{"plugin.json", "main.go", "plugin.go", "go.mod", "README.md", ".gitignore"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("缺文件 %s: %v", name, err)
 		}
@@ -62,12 +62,12 @@ func TestCreateOneshot(t *testing.T) {
 		t.Fatalf("protocol 应为 1: %d", mf.Protocol)
 	}
 
-	src, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	src, err := os.ReadFile(filepath.Join(dir, "plugin.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	fset := token.NewFileSet()
-	if _, err := parser.ParseFile(fset, "main.go", src, parser.ParseComments); err != nil {
+	if _, err := parser.ParseFile(fset, "plugin.go", src, parser.ParseComments); err != nil {
 		t.Fatalf("生成的 Go 代码语法错误: %v", err)
 	}
 	formatted, err := format.Source(src)
@@ -77,8 +77,15 @@ func TestCreateOneshot(t *testing.T) {
 	if string(formatted) != string(src) {
 		t.Fatal("生成的代码没有经过 gofmt")
 	}
-	if !strings.Contains(string(src), "sdk.Serve(handle)") {
-		t.Fatal("oneshot 模板应使用 sdk.Serve")
+	if !strings.Contains(string(src), "func (im *impl) Describe()") || !strings.Contains(string(src), "func (im *impl) Handle(") {
+		t.Fatal("plugin.go 应实现 Describe 与 Handle 回调")
+	}
+	entry, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(entry), "sdk.Run(&impl{})") {
+		t.Fatal("main.go 应由设计器生成并调用 sdk.Run")
 	}
 
 	gomod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -114,15 +121,22 @@ func TestCreateServiceAndPage(t *testing.T) {
 	if mf.Kind != "service" || len(mf.Service.Ports) == 0 || mf.Service.Ports[0].Name != "http" {
 		t.Fatalf("service 清单缺端口声明: %s", raw)
 	}
-	code, err := os.ReadFile(filepath.Join(svc, "main.go"))
+	code, err := os.ReadFile(filepath.Join(svc, "plugin.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(code), "sdk.ServeService") {
-		t.Fatal("service 模板应使用 sdk.ServeService")
+	if !strings.Contains(string(code), "func (im *impl) Start(") || !strings.Contains(string(code), "func (im *impl) Stop(") {
+		t.Fatal("service 应实现 Start / Stop 生命周期回调")
 	}
 	if !strings.Contains(string(code), `plugin.PortEnv("http")`) {
 		t.Fatal("service 模板应读取注入端口")
+	}
+	entry, err := os.ReadFile(filepath.Join(svc, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(entry), "sdk.RunService(&impl{})") {
+		t.Fatal("service 入口应调用 sdk.RunService")
 	}
 
 	page := filepath.Join(root, "page")

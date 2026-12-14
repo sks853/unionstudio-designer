@@ -143,7 +143,10 @@ func (idx *Index) Diagnose(src, path string, mf *plugin.Manifest) []Issue {
 		add("info", "格式与 gofmt 不一致", "保存时按 Ctrl+Shift+F 或交给构建前的 gofmt 处理", 1, 1)
 	}
 
-	if mf != nil && mf.Entry != "" && !strings.Contains(src, `"describe"`) {
+	// describe 现在有两种答法：在 Handle 里分支，或实现 Describe() 交给 SDK 应答；
+// 入口文件是设计器生成的（sdk.Run / sdk.RunService），不该按业务代码要求它。
+generatedEntry := strings.Contains(src, "sdk.Run(") || strings.Contains(src, "sdk.RunService(")
+if mf != nil && mf.Entry != "" && !generatedEntry && !strings.Contains(src, `"describe"`) && !strings.Contains(src, "Describe()") {
 		add("info", "没有处理 describe 操作", "平台靠 describe 取展示名与能力清单，缺失时列表里只剩目录名", 1, 1)
 	}
 

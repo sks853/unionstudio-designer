@@ -1,11 +1,35 @@
 package scaffold
 
-// oneshotTmpl 是一次性插件的入口。它刻意保持"能直接跑"的最小形态：
-// 一次调用一个进程，describe 让平台拿到展示名，echo 验证参数透传。
-const oneshotTmpl = `// {{.Name}}：US 一次性插件。
+// entryTmpl 是设计器生成的进程入口：一次性形态。
+// 平台拥有 main，插件作者不碰它；每次构建都会按清单重写一遍。
+const entryTmpl = `// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改。
+// 插件入口由平台提供，业务写在 plugin.go。
+package main
+
+import "unionstudio/platform/plugin/sdk"
+
+func main() {
+	sdk.Run(&impl{})
+}
+`
+
+// entryServiceTmpl 是常驻形态的进程入口，生命周期同样由平台托管。
+const entryServiceTmpl = `// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改。
+// 插件入口由平台提供，业务写在 plugin.go。
+package main
+
+import "unionstudio/platform/plugin/sdk"
+
+func main() {
+	sdk.RunService(&impl{})
+}
+`
+
+// pluginTmpl 是作者唯一的业务文件：只实现回调，不写 main、不碰帧协议。
+const pluginTmpl = `// {{.Name}}：US 一次性插件。
 //
-// 平台每次调用拉一个新进程：注入目录与参数、写一帧请求、读一帧响应后退出。
-// 能力清单要与 case 分支一致，平台按能力清单放行 describe 以外的操作。
+// 这里只写业务：元信息（Describe）、响应（Handle），需要时补 Start / Stop / Status。
+// 进程入口、握手、帧读写与心跳都在 SDK 里，main.go 由设计器生成。
 package main
 
 import (
@@ -13,19 +37,23 @@ import (
 	"unionstudio/platform/plugin/sdk"
 )
 
-func main() {
-	sdk.Serve(handle)
+// impl 是插件的全部实现。
+type impl struct{}
+
+// Describe 回答 describe：平台据此拿到展示名与能力清单。
+func (im *impl) Describe() plugin.Response {
+	return plugin.Response{
+		OK:           true,
+		Name:         "{{.Name}}",
+		Version:      "{{.Version}}",
+		Capabilities: []string{ {{- range $i, $c := .Capabilities}}{{if $i}}, {{end}}"{{$c}}"{{- end}} },
+	}
 }
 
-func handle(req plugin.Request, host *sdk.Host) plugin.Response {
+// Handle 是响应回调：平台每来一条请求调一次，返回值即响应。
+// 能力清单要和这里的分支一致，平台按能力清单放行 describe 以外的操作。
+func (im *impl) Handle(req plugin.Request, host *sdk.Host) plugin.Response {
 	switch req.Op {
-	case "describe":
-		return plugin.Response{
-			OK:           true,
-			Name:         "{{.Name}}",
-			Version:      "{{.Version}}",
-			Capabilities: []string{ {{- range $i, $c := .Capabilities}}{{if $i}}, {{end}}"{{$c}}"{{- end}} },
-		}
 	case "echo":
 		// 参数原样回传：最简单的一次联调，确认帧通路是通的。
 		return plugin.Response{OK: true, Data: req.Args}
@@ -34,30 +62,48 @@ func handle(req plugin.Request, host *sdk.Host) plugin.Response {
 }
 `
 
-// serviceTmpl 是常驻插件。三件事必须做对：从注入的端口变量读端口、
-// 只监听回环、用 sdk.ServeService 进入常驻循环（平台靠心跳判断健康）。
-const serviceTmpl = `// {{.Name}}：US 常驻插件。
+// pluginServiceTmpl 是常驻插件：Start 里起监听，Stop 里收尾，Status 上报负载。
+const pluginServiceTmpl = `// {{.Name}}：US 常驻插件。
 //
-// 平台托管生命周期：注入端口 → 插件监听回环 → 平台反代到 /plugin/{{.ID}}/，
-// 并按心跳判断它是否还健康。
+// 这里只写业务：Start 起监听、Stop 收尾、Status 上报、Handle 应答。
+// 平台负责注入端口变量、托管进程、按心跳判断健康，入口在 SDK 里。
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"sync/atomic"
+	"time"
 
 	"unionstudio/platform/plugin"
 	"unionstudio/platform/plugin/sdk"
 )
 
-func main() {
+// impl 是插件的全部实现；Start / Stop / Status 都是 SDK 的可选接口。
+type impl struct {
+	srv   *http.Server
+	conns int64
+}
+
+// Describe 回答 describe：平台据此拿到展示名与能力清单。
+func (im *impl) Describe() plugin.Response {
+	return plugin.Response{
+		OK:           true,
+		Name:         "{{.Name}}",
+		Version:      "{{.Version}}",
+		Capabilities: []string{ {{- range $i, $c := .Capabilities}}{{if $i}}, {{end}}"{{$c}}"{{- end}} },
+	}
+}
+
+// Start 在平台注入的端口上起监听；端口值只能来自平台，插件不能自选。
+func (im *impl) Start(host *sdk.Host) error {
 	env := plugin.PortEnv("{{.PortName}}")
 	port := os.Getenv(env)
 	if port == "" {
-		fmt.Fprintln(os.Stderr, "未注入端口 "+env+"：插件只能由平台启动")
-		os.Exit(1)
+		return fmt.Errorf("未注入端口 %s：插件只能由平台启动", env)
 	}
 
 	mux := http.NewServeMux()
@@ -66,32 +112,39 @@ func main() {
 		fmt.Fprintf(w, "{\"ok\":true,\"plugin\":%q}", "{{.ID}}")
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt64(&im.conns, 1)
+		defer atomic.AddInt64(&im.conns, -1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, "<!doctype html><meta charset=\"utf-8\"><title>{{.Name}}</title><h1>{{.Name}}</h1><p>%s</p>", r.URL.Path)
 	})
-	srv := &http.Server{Handler: mux}
 	ln, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "监听 127.0.0.1:"+port+" 失败: "+err.Error())
-		os.Exit(1)
+		return fmt.Errorf("监听 127.0.0.1:%s 失败: %w", port, err)
 	}
-	go func() { _ = srv.Serve(ln) }()
-
-	sdk.ServeService(handle)
+	im.srv = &http.Server{Handler: mux}
+	go func() { _ = im.srv.Serve(ln) }()
+	return nil
 }
 
-func handle(req plugin.Request, host *sdk.Host) plugin.Response {
+// Stop 在平台要求停止时收尾：给在途请求 3 秒。
+func (im *impl) Stop(host *sdk.Host) error {
+	if im.srv == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return im.srv.Shutdown(ctx)
+}
+
+// Status 是心跳里的负载：连接数与在跑的作业数。
+func (im *impl) Status() sdk.Status {
+	return sdk.Status{Connections: atomic.LoadInt64(&im.conns)}
+}
+
+// Handle 是响应回调：平台每来一条请求调一次。
+func (im *impl) Handle(req plugin.Request, host *sdk.Host) plugin.Response {
 	switch req.Op {
-	case "describe":
-		return plugin.Response{
-			OK:           true,
-			Name:         "{{.Name}}",
-			Version:      "{{.Version}}",
-			Capabilities: []string{ {{- range $i, $c := .Capabilities}}{{if $i}}, {{end}}"{{$c}}"{{- end}} },
-		}
 	case "echo":
-		sdk.ConnOpened()
-		defer sdk.ConnClosed()
 		return plugin.Response{OK: true, Data: req.Args}
 	}
 	return plugin.Response{OK: false, Error: "不支持的操作: " + req.Op}

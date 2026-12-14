@@ -370,9 +370,11 @@
         } else {
           var ext = (n.name.split('.').pop() || '').toLowerCase();
           var ico = ext === 'go' ? '◈' : (ext === 'json' ? '{}' : (ext === 'html' ? '<>' : '·'));
-          out.push('<div class="dz-node' + (n.path === S.active ? ' active' : '') + '" data-file="' + esc(n.path) + '" style="padding-left:' + pad + 'px">' +
+          var isEntry = n.path === 'main.go';
+          out.push('<div class="dz-node' + (n.path === S.active ? ' active' : '') + (isEntry ? ' entry' : '') + '" data-file="' + esc(n.path) + '" title="' + (isEntry ? '入口文件由设计器生成，每次构建会重写' : '') + '" style="padding-left:' + pad + 'px">' +
             '<span class="ico">' + ico + '</span><span class="nm">' + esc(n.name) + '</span>' +
-            (n.path === 'plugin.json' ? '' : '<button class="x" data-rm="' + esc(n.path) + '" title="删除文件">×</button>') +
+            (isEntry ? '<span class="dz-entry-tag">入口</span>' : '') +
+            (n.path === 'plugin.json' || isEntry ? '' : '<button class="x" data-rm="' + esc(n.path) + '" title="删除文件">×</button>') +
             '</div>');
         }
       });
@@ -450,12 +452,16 @@
     if (!t) { renderTabs(); return; }
     setEditor(t.content);
     $('dz-lang').textContent = langLabel(t.lang);
+    var locked = t.editable === false;
+    $('dz-ta').readOnly = locked;
+    $('dz-save').disabled = locked;
+    $('dz-save').title = locked ? '入口由设计器生成，业务写在 plugin.go' : '';
     renderTabs();
     renderTree();
     updatePos();
     scheduleDiagnose(0);
     closeCompletion();
-    $('dz-ta').focus();
+    if (!locked) $('dz-ta').focus();
   }
 
   function setEditor(text) {
@@ -472,7 +478,7 @@
     S.tabs = S.tabs.filter(function (x) { return x.path !== path; });
     if (S.active === path) {
       S.active = S.tabs.length ? S.tabs[S.tabs.length - 1].path : '';
-      if (S.active) activate(S.active); else { setEditor(''); $('dz-lang').textContent = '-'; }
+      if (S.active) activate(S.active); else { setEditor(''); $('dz-lang').textContent = '-'; $('dz-ta').readOnly = false; $('dz-save').disabled = false; $('dz-save').title = ''; }
     }
     renderTabs();
   }
@@ -489,6 +495,7 @@
   function saveActive() {
     var t = activeTab();
     if (!t) return Promise.resolve();
+    if (t.editable === false) { say('main.go 是设计器生成的入口，业务写在 plugin.go', true); return Promise.resolve(); }
     if (!t.dirty) return Promise.resolve();
     return api('/file', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, path: t.path, content: t.content }) })
       .then(function () {
