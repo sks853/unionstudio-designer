@@ -1334,7 +1334,7 @@
   // ---------- 面板切换 ----------
 
   function showPanel(name) {
-    document.querySelectorAll('#dz-ptabs button').forEach(function (b) {
+    document.querySelectorAll('#dz-ptabs button[data-p]').forEach(function (b) {
       b.classList.toggle('active', b.dataset.p === name);
     });
     document.querySelectorAll('.dz-panel').forEach(function (p) {
@@ -1415,11 +1415,13 @@
   // ---------- 按钮 ----------
 
   // 两栏收纳：折叠后只留 30px 竖条，标题竖排，展开恢复原宽。
-  function bindFold(btnId, cls, label) {
+  function bindFold(btnId, cls, label, atRight) {
     var grid = $('dz-grid'), btn = $(btnId);
     function apply(folded) {
       grid.classList.toggle(cls, folded);
-      btn.textContent = folded ? '›' : '‹';
+      var expandGlyph = atRight ? '‹' : '›';
+      var foldGlyph = atRight ? '›' : '‹';
+      btn.textContent = folded ? expandGlyph : foldGlyph;
       btn.title = (folded ? '展开' : '收起') + label;
       btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
     }
@@ -1483,6 +1485,7 @@
     $('dz-refresh').addEventListener('click', function () { refresh(true); });
     bindFold('dz-rail-fold', 'units-folded', '插件栏');
     bindFold('dz-tree-fold', 'tree-folded', '文件栏');
+    bindFold('dz-side-fold', 'side-folded', '右侧面板', true);
     $('dz-save').addEventListener('click', saveActive);
     $('dz-issue-btn').addEventListener('click', function () { showPanel('problems'); });
     $('dz-build').addEventListener('click', doBuild);
@@ -1490,7 +1493,7 @@
     $('dz-install').addEventListener('click', doInstall);
     $('dz-probe-run').addEventListener('click', runProbe);
 
-    document.querySelectorAll('#dz-ptabs button').forEach(function (b) {
+    document.querySelectorAll('#dz-ptabs button[data-p]').forEach(function (b) {
       b.addEventListener('click', function () {
         showPanel(b.dataset.p);
         if (b.dataset.p === 'manifest') renderManifest();

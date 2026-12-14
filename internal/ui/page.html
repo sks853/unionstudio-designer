@@ -52,13 +52,15 @@
       </div>
     </section>
 
-    <aside class="dz-side">
+    <aside class="dz-side" id="dz-side">
       <div class="dz-ptabs" id="dz-ptabs">
         <button type="button" data-p="manifest" class="active">清单</button>
         <button type="button" data-p="problems">问题</button>
         <button type="button" data-p="build">构建</button>
         <button type="button" data-p="probe">联调</button>
         <button type="button" data-p="env">环境</button>
+        <span class="dz-grow"></span>
+        <button type="button" class="dz-fold" id="dz-side-fold" title="收起右侧面板" aria-expanded="true">›</button>
       </div>
       <div class="dz-panels">
         <div class="dz-panel" data-panel="manifest">

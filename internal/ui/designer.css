@@ -29,13 +29,14 @@
 
 .dz-grid {
   flex: 1; min-height: 0;
-  --w-units: 208px; --w-tree: 236px;
-  display: grid; grid-template-columns: var(--w-units) var(--w-tree) minmax(0, 1fr) 392px; gap: 10px;
+  --w-units: 208px; --w-tree: 236px; --w-side: 392px;
+  display: grid; grid-template-columns: var(--w-units) var(--w-tree) minmax(0, 1fr) var(--w-side); gap: 10px;
 }
 .dz-grid.units-folded { --w-units: 30px; }
 .dz-grid.tree-folded { --w-tree: 30px; }
+.dz-grid.side-folded { --w-side: 30px; }
 @media (max-width: 1360px) {
-  .dz-grid { --w-units: 176px; --w-tree: 198px; grid-template-columns: var(--w-units) var(--w-tree) minmax(0, 1fr) 330px; }
+  .dz-grid { --w-units: 176px; --w-tree: 198px; --w-side: 330px; grid-template-columns: var(--w-units) var(--w-tree) minmax(0, 1fr) var(--w-side); }
 }
 
 .dz-rail, .dz-tree, .dz-editor, .dz-side {
@@ -312,3 +313,18 @@
 .dz-grid.tree-folded .dz-tree-body { display: none; }
 .dz-grid.units-folded .dz-rail,
 .dz-grid.tree-folded .dz-tree { cursor: default; }
+
+/* 右侧面板收起：标签竖排成一条，内容区隐藏 */
+.dz-grid.side-folded .dz-ptabs {
+  flex-direction: column; align-items: center; flex-wrap: nowrap;
+  gap: 8px; padding: 8px 0; height: 100%; overflow: hidden;
+}
+.dz-grid.side-folded .dz-ptabs > .dz-grow { display: none; }
+.dz-grid.side-folded .dz-ptabs button:not(.active):not(.dz-fold) { display: none; }
+.dz-grid.side-folded .dz-ptabs button.active {
+  writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 1px;
+  border: 0; background: transparent; padding: 0; margin: 0;
+  flex: none; min-height: 0; max-height: none; overflow: hidden; white-space: nowrap;
+}
+.dz-grid.side-folded #dz-side-fold { order: -1; }
+.dz-grid.side-folded .dz-panels { display: none; }
