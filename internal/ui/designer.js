@@ -137,11 +137,23 @@
           key: w.id + '|' + u.id, ws: w.id, unit: u.id,
           name: u.label || u.id,
           kind: u.kind, entry: u.entry, issues: u.issues,
-          exists: w.exists, path: path
+          exists: w.exists, path: path,
+          createdAt: w.created_at || '', lastOpenedAt: w.last_opened_at || ''
         });
       });
     });
+    // 最近打开的排前面；同一工程里多个单元保持原有顺序。
+    out.sort(function (a, b) { return String(b.lastOpenedAt).localeCompare(String(a.lastOpenedAt)); });
     return out;
+  }
+
+  // fmtTime 把 RFC3339 转成界面上好读的「2026-12-14 15:32」。
+  function fmtTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
   function projectOf(ws, unit) {
@@ -222,7 +234,20 @@
 
   function renderBar() {
     var sel = $('dz-ws');
+    var one = $('dz-ws-one');
     var list = projects();
+    // 开始页自带工程入口：顶栏不摆工程控件。
+    if (S.start) {
+      sel.hidden = true; one.hidden = true;
+      sel.innerHTML = '';
+      sel.disabled = true;
+      return;
+    }
+    // 只有一个工程时下拉没有可选项：直接显示工程名，别给一个点不动的控件。
+    var single = list.length === 1 && S.ws && S.unit;
+    sel.hidden = single;
+    one.hidden = !single;
+    if (single) one.textContent = list[0].name;
     var opts = list.map(function (p) {
       return '<option value="' + esc(p.key) + '"' + (p.ws === S.ws && p.unit === S.unit ? ' selected' : '') + '>' + esc(p.name) + '</option>';
     }).join('');
@@ -235,12 +260,14 @@
 
   // 开始页：未打开工程时代替工作台。
   function showStart(on) {
+    S.start = !!on;
     $('dz-start').hidden = !on;
     $('dz-grid').hidden = on;
     $('dz-ws-new').hidden = on;
     $('dz-ws-open').hidden = on;
     // 开始页本身就是工程入口：顶栏不再重复一个「工程」下拉与关闭。
     $('dz-ws').hidden = on;
+    $('dz-ws-one').hidden = on;
     $('dz-ws-lbl').hidden = on;
     $('dz-ws-close').hidden = on;
   }
@@ -265,6 +292,7 @@
         '<span class="dz-start-path">' + esc(rel) + '</span>' +
         '<span class="dz-start-meta"><span class="dz-start-count">' + kindText + '</span>' + issues + bad +
         '<button type="button" class="mini ghost dz-start-del" data-del="' + esc(p.key) + '" title="仅从列表移除，不删除磁盘目录">移除</button></span>' +
+        '<span class="dz-start-time"><i>最近打开 ' + esc(fmtTime(p.lastOpenedAt) || '—') + '</i><i>创建 ' + esc(fmtTime(p.createdAt) || '—') + '</i></span>' +
         '</div>';
     }).join('');
     Array.prototype.forEach.call(host.querySelectorAll('.dz-start-row'), function (row) {
@@ -331,20 +359,76 @@
     });
   }
 
-  // openProjectDir 打开一个已有目录：里面是插件工程（工作区目录，或直接是插件目录）。
+  // openProjectDir 打开一个已有目录：先列最近工程，再用系统目录浏览器挑新的。
   function openProjectDir() {
-    ask('打开工程', [{ key: 'path', label: '目录路径（工程 id、相对 run 的路径，或绝对路径）', placeholder: 'qa-demo 或 D:\\dev\\my-plugin' }]).then(function (v) {
-      if (!v || !v.path.trim()) return;
-      post('/workspaces/open', { path: v.path.trim() }).then(function (d) {
-        return api('/state').then(function (st) {
-          S.state = st;
-          var wsv = (st.workspaces || []).filter(function (w) { return w.id === d.id; })[0];
-          var u = wsv && (wsv.units || [])[0];
-          if (!u) { say('这个目录里还没有插件工程', true); return refresh(false); }
-          return openProject(d.id + '|' + u.id);
-        });
-      }).catch(function (e) { say(e.message, true); });
+    var list = projects();
+    var modal = $('dz-modal'), body = $('dz-modal-body');
+    var ok = $('dz-modal-ok'), cancel = $('dz-modal-cancel');
+    $('dz-modal-title').textContent = '打开工程';
+    var rows = list.length ? list.map(function (p) {
+      return '<button type="button" class="dz-open-row" data-key="' + esc(p.key) + '">' +
+        '<span class="dz-open-name">' + esc(p.name) + '</span>' +
+        '<span class="dz-open-path">' + esc(p.path) + '</span>' +
+        '<span class="dz-open-time">最近打开 ' + esc(fmtTime(p.lastOpenedAt) || '—') +
+        ' · 创建 ' + esc(fmtTime(p.createdAt) || '—') +
+        (p.exists ? '' : ' · <b class="dz-start-bad">目录已不在</b>') + '</span>' +
+        '</button>';
+    }).join('') : '<div class="dz-open-empty">还没有打开过工程。点「浏览文件夹…」挑一个插件工程目录。</div>';
+    body.innerHTML = '<div class="dz-open-hint">最近工程（按最近打开时间排序）</div>' +
+      '<div class="dz-open-list">' + rows + '</div>' +
+      '<div class="dz-open-tip">也可以直接浏览磁盘上的插件工程目录（里面有 plugin.json）或工程目录。</div>';
+    var box = modal.querySelector('.dz-modal-box');
+    if (box) box.classList.add('wide');
+    modal.hidden = false;
+    ok.textContent = '浏览文件夹…';
+
+    var close = function () {
+      modal.hidden = true;
+      if (box) box.classList.remove('wide');
+      ok.onclick = null; cancel.onclick = null;
+      ok.textContent = '确定';
+      document.removeEventListener('keydown', onKey);
+    };
+    var onKey = function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); close(); } };
+    document.addEventListener('keydown', onKey);
+    Array.prototype.forEach.call(body.querySelectorAll('[data-key]'), function (b) {
+      b.addEventListener('click', function () {
+        var k = b.getAttribute('data-key');
+        close();
+        openProject(k);
+      });
     });
+    cancel.onclick = function () { close(); };
+    ok.onclick = function () { close(); browseProjectDir(); };
+  }
+
+  // browseProjectDir 用平台的文件系统选择器挑目录，不再让用户在弹窗里手打路径。
+  function browseProjectDir() {
+    if (!window.USPicker || !window.USPicker.pickDir) {
+      say('当前页面没有目录浏览器，无法选择文件夹', true);
+      return;
+    }
+    window.USPicker.pickDir({
+      target: 'local',
+      title: '选择插件工程目录',
+      start: (S.state && S.state.root) ? S.state.root + '\\projects' : ''
+    }).then(function (res) {
+      if (!res || !res.paths || !res.paths.length) return;
+      openPath(res.paths[0]);
+    }).catch(function (e) { say(e.message || String(e), true); });
+  }
+
+  // openPath 把一个磁盘路径登记成当前工程并打开它的第一个单元。
+  function openPath(path) {
+    post('/workspaces/open', { path: path }).then(function (d) {
+      return api('/state').then(function (st) {
+        S.state = st;
+        var wsv = (st.workspaces || []).filter(function (w) { return w.id === d.id; })[0];
+        var u = wsv && (wsv.units || [])[0];
+        if (!u) { say('这个目录里还没有插件工程', true); return refresh(false); }
+        return openProject(d.id + '|' + u.id);
+      });
+    }).catch(function (e) { say(e.message, true); });
   }
 
   function closeWorkspace() {

@@ -227,11 +227,14 @@ func Create(parent, name string) (*Workspace, error) {
 }
 
 // Ref 是登记表里的一条工作区记录。
+// 两个时间都存 RFC3339，前端直接展示；LastOpenedAt 同时用于「最近工程」排序。
 type Ref struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Path  string `json:"path"`
-	Units int    `json:"units"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Path         string `json:"path"`
+	Units        int    `json:"units"`
+	CreatedAt    string `json:"created_at,omitempty"`
+	LastOpenedAt string `json:"last_opened_at,omitempty"`
 }
 
 // Store 是工作区登记表，存在实例根的 .designer/state.json。
@@ -262,11 +265,34 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	for i := range s.st.Workspaces {
-		if n := countUnits(s.st.Workspaces[i].Path); n > 0 {
-			s.st.Workspaces[i].Units = n
+		ref := &s.st.Workspaces[i]
+		if n := countUnits(ref.Path); n > 0 {
+			ref.Units = n
+		}
+		// 老登记表只有路径：创建时间从工程元文件补，打开时间退化为创建时间。
+		if ref.CreatedAt == "" {
+			ref.CreatedAt = metaCreatedAt(ref.Path)
+		}
+		if ref.LastOpenedAt == "" {
+			ref.LastOpenedAt = ref.CreatedAt
 		}
 	}
 	return s, nil
+}
+
+// metaCreatedAt 读工作区元文件里的创建时间；读不到返回空串。
+func metaCreatedAt(dir string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, MetaFile))
+	if err != nil {
+		return ""
+	}
+	var probe struct {
+		CreatedAt string `json:"created_at"`
+	}
+	if json.Unmarshal(raw, &probe) != nil {
+		return ""
+	}
+	return strings.TrimSpace(probe.CreatedAt)
 }
 
 // countUnits 读工作区元文件数单元；读不到就按 0 算。
@@ -284,11 +310,15 @@ func countUnits(dir string) int {
 	return len(probe.Units)
 }
 
-// List 返回登记表副本，按打开顺序稳定。
+// List 返回登记表副本，最近打开的在最前：开始页与下拉都按这个顺序列。
 func (s *Store) List() []Ref {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]Ref(nil), s.st.Workspaces...)
+	out := append([]Ref(nil), s.st.Workspaces...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].LastOpenedAt > out[j].LastOpenedAt
+	})
+	return out
 }
 
 // Active 返回当前工作区 id。
@@ -309,10 +339,25 @@ func (s *Store) SetActive(id string) error {
 	for _, r := range s.st.Workspaces {
 		if r.ID == id {
 			s.st.Active = id
+			s.markOpened(id)
 			return s.saveLocked()
 		}
 	}
 	return fmt.Errorf("工程 %s 未登记", id)
+}
+
+// markOpened 记下「最近打开」时间，最近工程据此排序。
+func (s *Store) markOpened(id string) {
+	now := Now()
+	for i := range s.st.Workspaces {
+		if s.st.Workspaces[i].ID == id {
+			s.st.Workspaces[i].LastOpenedAt = now
+			if s.st.Workspaces[i].CreatedAt == "" {
+				s.st.Workspaces[i].CreatedAt = metaCreatedAt(s.st.Workspaces[i].Path)
+			}
+			return
+		}
+	}
 }
 
 // Register 登记并打开一个工作区目录；已登记时刷新名称与路径。
@@ -324,16 +369,21 @@ func (s *Store) Register(dir string) (*Workspace, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := RefID(w.root)
+	now := Now()
 	found := false
 	for i := range s.st.Workspaces {
 		if s.st.Workspaces[i].ID == id || samePath(s.st.Workspaces[i].Path, w.root) {
-			s.st.Workspaces[i] = Ref{ID: id, Name: w.Name, Path: w.root, Units: len(w.Units)}
+			created := s.st.Workspaces[i].CreatedAt
+			if created == "" {
+				created = w.CreatedAt
+			}
+			s.st.Workspaces[i] = Ref{ID: id, Name: w.Name, Path: w.root, Units: len(w.Units), CreatedAt: created, LastOpenedAt: now}
 			found = true
 			break
 		}
 	}
 	if !found {
-		s.st.Workspaces = append(s.st.Workspaces, Ref{ID: id, Name: w.Name, Path: w.root, Units: len(w.Units)})
+		s.st.Workspaces = append(s.st.Workspaces, Ref{ID: id, Name: w.Name, Path: w.root, Units: len(w.Units), CreatedAt: w.CreatedAt, LastOpenedAt: now})
 	}
 	s.st.Active = id
 	if err := s.saveLocked(); err != nil {
@@ -368,19 +418,28 @@ func (s *Store) Unregister(id string) error {
 	return s.saveLocked()
 }
 
-// Touch 刷新一条记录的单元数与名称（打开、新建单元后调用）。
+// Touch 刷新一条记录的单元数与名称（打开、新建单元后调用），并更新时间。
 func (s *Store) Touch(w *Workspace) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := RefID(w.root)
+	now := Now()
 	for i := range s.st.Workspaces {
 		if s.st.Workspaces[i].ID == id {
+			created := s.st.Workspaces[i].CreatedAt
+			if created == "" {
+				created = w.CreatedAt
+			}
 			s.st.Workspaces[i].Name = w.Name
 			s.st.Workspaces[i].Units = len(w.Units)
+			s.st.Workspaces[i].CreatedAt = created
+			if s.st.Workspaces[i].LastOpenedAt == "" {
+				s.st.Workspaces[i].LastOpenedAt = now
+			}
 			return s.saveLocked()
 		}
 	}
-	s.st.Workspaces = append(s.st.Workspaces, Ref{ID: id, Name: w.Name, Path: w.root, Units: len(w.Units)})
+	s.st.Workspaces = append(s.st.Workspaces, Ref{ID: id, Name: w.Name, Path: w.root, Units: len(w.Units), CreatedAt: w.CreatedAt, LastOpenedAt: now})
 	return s.saveLocked()
 }
 

@@ -340,6 +340,7 @@
   width: min(440px, 92vw); background: var(--panel); border: 1px solid var(--line3);
   border-radius: var(--radius); box-shadow: 0 24px 60px rgba(0, 0, 0, .5); padding: 16px;
 }
+.dz-modal-box.wide { width: min(620px, 94vw); }
 .dz-modal-box h3 { margin: 0 0 12px; font-size: 13.5px; font-weight: 600; }
 .dz-modal-body { display: flex; flex-direction: column; gap: 9px; max-height: 60vh; overflow: auto; }
 .dz-modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
@@ -425,6 +426,24 @@
 .dz-start-bad { font-size: 11.5px; color: var(--warn, #d97706); white-space: nowrap; }
 .dz-start-del { margin-left: auto; opacity: .7; }
 .dz-start-row:hover .dz-start-del { opacity: 1; }
+.dz-start-time { font-size: 11px; color: var(--dim2); display: flex; flex-direction: column; gap: 1px; }
+.dz-start-time i { font-style: normal; white-space: nowrap; }
+.dz-ws-one { font-size: 12.5px; color: var(--txt); padding: 4px 0; }
+
+/* 打开工程弹窗：最近工程列表 + 目录浏览器 */
+.dz-open-hint { font-size: 11.5px; color: var(--dim2); margin-bottom: 6px; }
+.dz-open-list { display: flex; flex-direction: column; gap: 2px; max-height: 340px; overflow: auto; }
+.dz-open-row {
+  display: grid; grid-template-columns: 1fr auto; grid-auto-rows: auto; gap: 2px 10px;
+  text-align: left; width: 100%; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--txt); cursor: pointer; font: inherit;
+}
+.dz-open-row:hover { background: var(--hover, rgba(255, 255, 255, .05)); border-color: var(--line); }
+.dz-open-name { font-size: 13px; font-weight: 550; }
+.dz-open-path { font-size: 11px; color: var(--dim); font-family: var(--mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dz-open-time { grid-column: 1 / -1; font-size: 11px; color: var(--dim2); }
+.dz-open-empty { font-size: 12px; color: var(--dim2); padding: 10px 2px; }
+.dz-open-tip { margin-top: 8px; font-size: 11.5px; color: var(--dim2); }
 
 .dz-bar .mini[hidden], .dz-bar [hidden] { display: none !important; }
 
