@@ -48,7 +48,9 @@
         <span class="dz-lang" id="dz-lang">-</span>
         <span class="dz-grow"></span>
         <button type="button" class="dz-issue-btn" id="dz-issue-btn"><b id="dz-issue-count">0</b> 问题</button>
-        <button type="button" class="mini ghost" id="dz-save">保存</button>
+        <button type="button" class="mini primary" id="dz-run" title="构建并在沙箱里运行（Ctrl+R）">运行</button>
+        <button type="button" class="mini ghost" id="dz-debug" title="以调试模式运行，保留日志与错误位置">调试</button>
+        <button type="button" class="mini ghost" id="dz-stop" title="停止预览进程">停止</button>
       </div>
     </section>
 
@@ -57,6 +59,7 @@
         <button type="button" data-p="manifest" class="active">清单</button>
         <button type="button" data-p="problems">问题</button>
         <button type="button" data-p="build">构建</button>
+        <button type="button" data-p="run">运行</button>
         <button type="button" data-p="probe">联调</button>
         <button type="button" data-p="env">环境</button>
         <span class="dz-grow"></span>
@@ -78,6 +81,25 @@
             <button type="button" class="mini primary" id="dz-install">安装到本实例</button>
           </div>
           <pre class="dz-log" id="dz-build-out"></pre>
+        </div>
+
+        <div class="dz-panel" data-panel="run" hidden>
+          <div class="dz-actions">
+            <button type="button" class="mini primary" id="dz-run-panel">运行</button>
+            <button type="button" class="mini" id="dz-debug-panel">调试</button>
+            <button type="button" class="mini ghost" id="dz-stop-panel">停止</button>
+            <span class="dz-run-state" id="dz-run-state">未运行</span>
+          </div>
+          <div class="dz-run-view" id="dz-run-view" hidden>
+            <div class="dz-run-bar">
+              <span class="dz-run-url" id="dz-run-url"></span>
+              <button type="button" class="mini ghost" id="dz-run-reload">刷新页面</button>
+              <button type="button" class="mini ghost" id="dz-run-open">新标签打开</button>
+            </div>
+            <iframe id="dz-run-frame" title="插件预览"></iframe>
+          </div>
+          <div class="dz-run-locs" id="dz-run-locs"></div>
+          <pre class="dz-log dz-run-log" id="dz-run-log"></pre>
         </div>
 
         <div class="dz-panel" data-panel="probe" hidden>

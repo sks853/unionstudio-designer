@@ -253,6 +253,17 @@ func (m *Module) handleWorkspaceRemove(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad_json", err.Error())
 		return
 	}
+	// 移除登记前先把它名下的预览进程收掉：工程没了，进程不该还占着端口。
+	for _, ref := range m.store.List() {
+		if ref.ID != req.ID {
+			continue
+		}
+		if w, err := workspace.Load(ref.Path); err == nil {
+			for _, u := range w.Units {
+				m.pv.Stop(runKey(ref.ID, u.ID))
+			}
+		}
+	}
 	if err := m.store.Unregister(req.ID); err != nil {
 		fail(w, http.StatusNotFound, "unknown_workspace", err.Error())
 		return
@@ -413,4 +424,3 @@ func (m *Module) handleAsset(w http.ResponseWriter, r *http.Request) {
 }
 
 func refOf(path string) string { return workspace.RefID(path) }
-

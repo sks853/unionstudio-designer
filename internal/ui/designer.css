@@ -148,6 +148,38 @@
 .dz-panels { flex: 1; min-height: 0; overflow: auto; }
 .dz-panel { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 
+/* ---------- 运行 / 预览 ---------- */
+
+.dz-run-state {
+  margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--dim2);
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.dz-run-state::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dim2);
+}
+.dz-run-state.on { color: var(--ok, #59c37a); }
+.dz-run-state.on::before { background: var(--ok, #59c37a); }
+.dz-run-state.fail { color: var(--err); }
+.dz-run-state.fail::before { background: var(--err); }
+.dz-run-view { display: flex; flex-direction: column; gap: 6px; }
+.dz-run-bar { display: flex; align-items: center; gap: 6px; }
+.dz-run-url {
+  flex: 1; min-width: 0; font-family: var(--mono); font-size: 10.5px; color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dz-run-view iframe {
+  width: 100%; height: 340px; border: 1px solid var(--line); border-radius: 6px;
+  background: #fff;
+}
+.dz-run-locs { display: flex; flex-direction: column; gap: 4px; }
+.dz-run-locs button {
+  text-align: left; border: 1px solid var(--line2); background: transparent; color: var(--dim);
+  font-family: var(--mono); font-size: 10.5px; padding: 4px 8px; border-radius: 5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dz-run-locs button:hover { color: var(--txt); border-color: var(--line); background: var(--panel2); }
+.dz-run-log { max-height: 30vh; }
+
 .dz-form { display: flex; flex-direction: column; gap: 9px; }
 .dz-field { display: flex; flex-direction: column; gap: 4px; }
 .dz-field > label { margin: 0; font-size: 10.5px; color: var(--dim); }

@@ -19,6 +19,7 @@ import (
 
 	"unionstudio/platform/plugin/buildx"
 	"unionstudiodesigner/internal/codeintel"
+	"unionstudiodesigner/internal/preview"
 	"unionstudiodesigner/internal/scaffold"
 	"unionstudiodesigner/internal/workspace"
 )
@@ -47,6 +48,7 @@ type Module struct {
 	idx   *codeintel.Index
 	run   *buildx.Runner
 	cli   *buildx.Client
+	pv    *preview.Manager
 
 	mu       sync.Mutex
 	goVer    string
@@ -71,6 +73,7 @@ func New(opts Options) (*Module, error) {
 		idx:   idx,
 		run:   &buildx.Runner{GoBin: opts.GoBin},
 		cli:   buildx.NewClient(opts.SelfAdmin),
+		pv:    preview.NewManager(),
 	}
 	if len(store.List()) == 0 {
 		if err := m.bootstrap(); err != nil {
@@ -83,6 +86,14 @@ func New(opts Options) (*Module, error) {
 
 // Name 是模块名。
 func (m *Module) Name() string { return "designer" }
+
+// Close 退出时收掉预览进程：设计器关了还留一堆插件进程不叫托管。
+func (m *Module) Close() error {
+	if m.pv != nil {
+		m.pv.StopAll()
+	}
+	return nil
+}
 
 // Index 暴露符号索引，供测试使用。
 func (m *Module) Index() *codeintel.Index { return m.idx }
@@ -110,6 +121,10 @@ func (m *Module) Routes() []platform.Route {
 		{Method: "POST", Pattern: "/api/designer/package", Handler: m.handlePackage},
 		{Method: "POST", Pattern: "/api/designer/install", Handler: m.handleInstall},
 		{Method: "POST", Pattern: "/api/designer/probe", Handler: m.handleProbe},
+		{Method: "GET", Pattern: "/api/designer/run", Handler: m.handleRunGet},
+		{Method: "POST", Pattern: "/api/designer/run", Handler: m.handleRunStart},
+		{Method: "POST", Pattern: "/api/designer/run/stop", Handler: m.handleRunStop},
+		{Pattern: "/designer/preview/{ws}/{unit}/{rest...}", Handler: m.handlePreviewProxy},
 		{Method: "GET", Pattern: "/designer/assets/{name}", Handler: m.handleAsset},
 	}
 }

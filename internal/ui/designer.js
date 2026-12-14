@@ -27,7 +27,11 @@
     draft: null,
     issues: [],
     completion: null,
-    busy: false
+    busy: false,
+    run: null,
+    runTimer: null,
+    saveTimer: null,
+    manifestTimer: null
   };
 
   // ---------- 基础工具 ----------
@@ -197,6 +201,7 @@
       } else {
         activate(S.active);
       }
+      if (!firstLoad) refreshRun();
     }).catch(function (e) { say(e.message, true); });
   }
 
@@ -282,7 +287,12 @@
     var parts = key.split('|');
     var ws = parts[0], unit = parts[1];
     if (!ws || !unit) return Promise.resolve();
-    return post('/workspaces/active', { id: ws }).then(function () {
+    return flushManifest().then(function () { return flushSave(); }).then(function () {
+      return post('/workspaces/active', { id: ws });
+    }).then(function () {
+      stopRunPoll();
+      S.run = null;
+      renderRun(null);
       S.ws = ws; S.unit = unit; S.tabs = []; S.active = '';
       showStart(false);
       return refresh(true);
@@ -306,6 +316,7 @@
       post('/projects', { name: v.name.trim() || id, id: id, type: v.type, kind: v.kind })
         .then(function (d) {
           S.ws = d.ws; S.unit = d.unit.id; S.tabs = []; S.active = '';
+          stopRunPoll(); S.run = null; renderRun(null);
           showStart(false);
           return refresh(true);
         })
@@ -331,7 +342,12 @@
 
   function closeWorkspace() {
     if (!S.ws) return;
-    post('/workspaces/active', { id: '' }).then(function () {
+    flushManifest().then(function () { return flushSave(); }).then(function () {
+      return post('/workspaces/active', { id: '' });
+    }).then(function () {
+      stopRunPoll();
+      S.run = null;
+      renderRun(null);
       S.ws = ''; S.unit = ''; S.tabs = []; S.active = '';
       return refresh(false);
     }).catch(function (e) { say(e.message, true); });
@@ -468,8 +484,6 @@
     $('dz-lang').textContent = langLabel(t.lang);
     var locked = t.editable === false;
     $('dz-ta').readOnly = locked;
-    $('dz-save').disabled = locked;
-    $('dz-save').title = locked ? '入口由设计器生成，业务写在 plugin.go' : '';
     renderTabs();
     renderTree();
     updatePos();
@@ -492,7 +506,7 @@
     S.tabs = S.tabs.filter(function (x) { return x.path !== path; });
     if (S.active === path) {
       S.active = S.tabs.length ? S.tabs[S.tabs.length - 1].path : '';
-      if (S.active) activate(S.active); else { setEditor(''); $('dz-lang').textContent = '-'; $('dz-ta').readOnly = false; $('dz-save').disabled = false; $('dz-save').title = ''; }
+      if (S.active) activate(S.active); else { setEditor(''); $('dz-lang').textContent = '-'; $('dz-ta').readOnly = false; }
     }
     renderTabs();
   }
@@ -506,30 +520,44 @@
     if (!t.dirty) { t.dirty = true; renderTabs(); }
   }
 
-  function saveActive(force) {
+  // 设计区没有保存按钮：停手 700ms 就自动写盘（IDEA 式）。Ctrl+S 只是立刻写一次。
+  function scheduleSave() {
+    clearTimeout(S.saveTimer);
+    S.saveTimer = setTimeout(function () { S.saveTimer = null; saveActive(false, true); }, 700);
+  }
+
+  function flushSave() {
+    if (!S.saveTimer) return saveActive(false, true);
+    clearTimeout(S.saveTimer);
+    S.saveTimer = null;
+    return saveActive(false, true);
+  }
+
+  function saveActive(force, quiet) {
     var t = activeTab();
     if (!t) return Promise.resolve();
     if (t.editable === false) { say('main.go 是设计器生成的入口，业务写在 plugin.go', true); return Promise.resolve(); }
     if (!t.dirty) return Promise.resolve();
-    return api('/file', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, path: t.path, content: t.content, base_mtime: force ? '' : (t.mtime || '') }) })
+    var path = t.path, content = t.content;
+    return api('/file', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, path: path, content: content, base_mtime: force ? '' : (t.mtime || '') }) })
       .then(function (d) {
-        t.dirty = false;
         if (d && d.mtime) t.mtime = d.mtime;
+        if (t.content === content) t.dirty = false;
         renderTabs();
-        say('已保存 ' + t.path);
+        if (!quiet) say('已保存 ' + path);
         scheduleDiagnose(0);
-        if (t.path === 'plugin.json') loadManifest().then(renderManifest);
+        if (path === 'plugin.json') loadManifest().then(renderManifest);
       })
       .catch(function (e) {
         if (e.code === 'conflict' && !force) {
           var disk = (e.payload && e.payload.content) || '';
           var mtime = (e.payload && e.payload.mtime) || '';
-          return askExternal(t.path, disk).then(function (choice) {
+          return askExternal(path, disk).then(function (choice) {
             if (choice === 'disk') {
               t.content = disk; t.mtime = mtime; t.dirty = false;
-              if (S.active === t.path) activate(t.path);
+              if (S.active === path) activate(path);
               renderTabs();
-              say('已从磁盘重新加载 ' + t.path);
+              say('已从磁盘重新加载 ' + path);
               return;
             }
             if (choice === 'memory') return saveActive(true);
@@ -1013,6 +1041,7 @@
         else closeCompletion();
       }
       scheduleDiagnose(700);
+      scheduleSave();
     });
 
     ta.addEventListener('scroll', syncScroll);
@@ -1035,7 +1064,13 @@
 
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
         ev.preventDefault();
-        saveActive();
+        clearTimeout(S.saveTimer); S.saveTimer = null;
+        saveActive(false);
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'r') {
+        ev.preventDefault();
+        doRun(false);
         return;
       }
       if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
@@ -1222,8 +1257,7 @@
       html += '</div>';
     }
 
-    html += '<div class="dz-actions"><button class="mini primary" id="mf-save">保存清单</button>' +
-      '<button class="mini ghost" id="mf-reload">重新读取</button></div>';
+    html += '<div class="dz-actions"><button class="mini ghost" id="mf-reload">重新读取</button></div>';
     html += '<div class="dz-empty" id="mf-err" hidden style="color:var(--err)"></div>';
 
     host.innerHTML = html;
@@ -1238,6 +1272,7 @@
         if (el.dataset.path === 'timeout_sec' || el.dataset.path.indexOf('_sec') >= 0) v = Number(v) || 0;
         setPath(S.draft, el.dataset.path, v);
         if (el.dataset.path === 'kind') { normalizeDraft(); renderManifest(); }
+        scheduleManifestSave();
       };
       el.addEventListener('change', handler);
       el.addEventListener('input', function () {
@@ -1262,6 +1297,7 @@
         if (!v) return;
         if (S.draft.capabilities.indexOf(v) < 0) S.draft.capabilities.push(v);
         renderManifest();
+        scheduleManifestSave();
         var next = $('mf-cap-in');
         if (next) next.focus();
       });
@@ -1270,6 +1306,7 @@
       btn.addEventListener('click', function () {
         S.draft.capabilities.splice(Number(btn.dataset.capDel), 1);
         renderManifest();
+        scheduleManifestSave();
       });
     });
 
@@ -1277,16 +1314,17 @@
       var i = Number(row.dataset.row);
       row.querySelectorAll('[data-cfg]').forEach(function (el) {
         el.addEventListener('input', function () { S.draft.config[i][el.dataset.cfg] = el.value; });
-        el.addEventListener('change', function () { S.draft.config[i][el.dataset.cfg] = el.value; });
+        el.addEventListener('change', function () { S.draft.config[i][el.dataset.cfg] = el.value; scheduleManifestSave(); });
       });
     });
     host.querySelectorAll('[data-cfg-del]').forEach(function (btn) {
-      btn.addEventListener('click', function () { S.draft.config.splice(Number(btn.dataset.cfgDel), 1); renderManifest(); });
+      btn.addEventListener('click', function () { S.draft.config.splice(Number(btn.dataset.cfgDel), 1); renderManifest(); scheduleManifestSave(); });
     });
     var addCfg = $('mf-add-cfg');
     if (addCfg) addCfg.addEventListener('click', function () {
       S.draft.config.push({ key: '', label: '', type: 'text' });
       renderManifest();
+      scheduleManifestSave();
     });
 
     host.querySelectorAll('[data-port]').forEach(function (el) {
@@ -1295,33 +1333,49 @@
         var v = el.dataset.port === 'default' ? (Number(el.value) || 0) : el.value;
         S.draft.service.ports[i][el.dataset.port] = v;
       });
+      el.addEventListener('change', function () { scheduleManifestSave(); });
     });
     host.querySelectorAll('[data-port-del]').forEach(function (btn) {
-      btn.addEventListener('click', function () { S.draft.service.ports.splice(Number(btn.dataset.portDel), 1); renderManifest(); });
+      btn.addEventListener('click', function () { S.draft.service.ports.splice(Number(btn.dataset.portDel), 1); renderManifest(); scheduleManifestSave(); });
     });
     var addPort = $('mf-add-port');
     if (addPort) addPort.addEventListener('click', function () {
       S.draft.service.ports.push({ name: '', label: '' });
       renderManifest();
+      scheduleManifestSave();
     });
     host.querySelectorAll('[data-mount]').forEach(function (el) {
       el.addEventListener('input', function () {
         S.draft.service.mounts[Number(el.dataset.i)][el.dataset.mount] = el.value;
       });
+      el.addEventListener('change', function () { scheduleManifestSave(); });
     });
     host.querySelectorAll('[data-mount-del]').forEach(function (btn) {
-      btn.addEventListener('click', function () { S.draft.service.mounts.splice(Number(btn.dataset.mountDel), 1); renderManifest(); });
+      btn.addEventListener('click', function () { S.draft.service.mounts.splice(Number(btn.dataset.mountDel), 1); renderManifest(); scheduleManifestSave(); });
     });
     var addMount = $('mf-add-mount');
     if (addMount) addMount.addEventListener('click', function () {
       S.draft.service.mounts.push({ path: '/plugin/' + S.unit, port: (S.draft.service.ports[0] || {}).name || 'http' });
       renderManifest();
+      scheduleManifestSave();
     });
 
-    var save = $('mf-save');
-    if (save) save.addEventListener('click', saveManifest);
     var reload = $('mf-reload');
     if (reload) reload.addEventListener('click', function () { loadManifest(); });
+  }
+
+  // 清单也走自动生效：结构按钮（增删能力/参数/端口）立即存，
+  // 输入框在失焦后存，避免每敲一个字符就写一次磁盘。
+  function scheduleManifestSave() {
+    clearTimeout(S.manifestTimer);
+    S.manifestTimer = setTimeout(function () { S.manifestTimer = null; saveManifest(true); }, 500);
+  }
+
+  function flushManifest() {
+    if (!S.manifestTimer) return Promise.resolve();
+    clearTimeout(S.manifestTimer);
+    S.manifestTimer = null;
+    return saveManifest(true);
   }
 
   function cleanManifest(d) {
@@ -1362,21 +1416,17 @@
     return out;
   }
 
-  function saveManifest() {
+  function saveManifest(quiet) {
     var err = $('mf-err');
     if (err) err.hidden = true;
     var body = cleanManifest(S.draft);
-    api('/manifest', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, manifest: body }) })
+    return api('/manifest', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, manifest: body }) })
       .then(function (st) {
         S.manifest = st;
-        S.draft = JSON.parse(JSON.stringify(st.manifest || defaultManifest()));
-        normalizeDraft();
-        renderManifest();
         S.issues = st.issues || [];
         renderIssues();
         renderGutter();
-        reloadTree();
-        say('清单已保存');
+        if (!quiet) say('清单已生效');
         if (S.tabs.some(function (t) { return t.path === 'plugin.json'; })) {
           var t = S.tabs.filter(function (x) { return x.path === 'plugin.json'; })[0];
           api(unitUrl('/file') + '&path=plugin.json').then(function (d) {
@@ -1417,7 +1467,9 @@
   function doBuild() {
     if (!activeUnitOk()) return Promise.resolve();
     logLine(stamp('构建 ' + S.unit + ' …'));
-    return post('/build', { ws: S.ws, unit: S.unit }).then(function (res) {
+    return flushManifest().then(function () { return flushSave(); }).then(function () {
+      return post('/build', { ws: S.ws, unit: S.unit });
+    }).then(function (res) {
       if (res.output) logLine(res.output.trim());
       logLine(stamp(res.ok ? '构建成功（' + res.ms + ' ms）' : '构建失败：' + (res.error || '')));
       if (res.ok) { reloadTree(); loadManifest().then(renderManifest); }
@@ -1491,6 +1543,140 @@
     }).catch(function (e) {
       $('dz-trace').innerHTML = '<div class="dz-empty" style="color:var(--err)">' + esc(e.message) + '</div>';
     });
+  }
+
+  // ---------- 运行 / 预览 ----------
+
+  // renderRun 画运行面板：状态点、端口、内嵌页面、错误位置、日志。
+  function renderRun(res) {
+    var state = $('dz-run-state'), view = $('dz-run-view'), log = $('dz-run-log'), locs = $('dz-run-locs');
+    if (!state || !view) return;
+    if (!res) {
+      state.textContent = '未运行';
+      state.className = 'dz-run-state';
+      view.hidden = true;
+      if (log) log.textContent = '';
+      if (locs) locs.innerHTML = '';
+      var f0 = $('dz-run-frame');
+      if (f0) { f0.dataset.base = ''; f0.src = 'about:blank'; }
+      return;
+    }
+    var st = res.status || (res.running ? 'running' : 'idle');
+    var text = st === 'running' ? (res.debug ? '调试中' : '运行中')
+      : st === 'starting' ? '启动中…'
+        : st === 'stopped' ? '已停止'
+          : st === 'failed' ? '失败' : '未运行';
+    if (res.error && st !== 'running') text = '失败';
+    var bits = [text];
+    if (st === 'running' || st === 'starting') {
+      if (res.pid) bits.push('PID ' + res.pid);
+      if (res.port) bits.push('端口 ' + res.port);
+      if (res.heartbeats) bits.push('心跳 ' + res.heartbeats);
+    }
+    state.textContent = bits.join(' · ');
+    state.className = 'dz-run-state' + (st === 'running' ? ' on' : '') + ((st === 'failed' || (res.error && st !== 'running')) ? ' fail' : '');
+
+    var url = res.url || '';
+    var frame = $('dz-run-frame');
+    if (url && res.running) {
+      view.hidden = false;
+      $('dz-run-url').textContent = url;
+      if (frame && frame.dataset.base !== url) {
+        frame.dataset.base = url;
+        frame.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + '_=' + Date.now();
+      }
+    } else {
+      view.hidden = true;
+      if (frame) { frame.dataset.base = ''; frame.src = 'about:blank'; }
+    }
+
+    if (locs) {
+      var list = (res.locations || []).map(function (l) {
+        var p = projectPathOf(l.file);
+        return p ? { path: p, line: l.line, text: p + ':' + l.line } : null;
+      }).filter(Boolean);
+      locs.innerHTML = list.map(function (l, i) {
+        return '<button type="button" data-loc="' + i + '">' + esc(l.text) + '</button>';
+      }).join('');
+      locs.querySelectorAll('[data-loc]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var l = list[Number(b.dataset.loc)];
+          if (l) jumpTo(l.path, l.line, 1);
+        });
+      });
+    }
+    if (log) {
+      var lines = res.logs || [];
+      log.textContent = lines.length ? lines.join('\n')
+        : (res.running ? '（一次性插件没有 Web 页面：用「联调」发一帧看响应）' : '（还没有输出）');
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  // projectPathOf 把日志里的绝对路径对回工程里的相对路径；对不上就返回空，
+  // 免得点了跳到一个工程里不存在的文件（比如 SDK 自己的栈帧）。
+  function projectPathOf(file) {
+    var norm = String(file || '').replace(/\\/g, '/');
+    var hit = (S.tree || []).filter(function (e) {
+      if (e.dir) return false;
+      var p = e.path;
+      return norm === p || norm.slice(-(p.length + 1)) === '/' + p || p.slice(-(norm.length + 1)) === '/' + norm;
+    })[0];
+    return hit ? hit.path : '';
+  }
+
+  function stopRunPoll() {
+    if (S.runTimer) { clearInterval(S.runTimer); S.runTimer = null; }
+  }
+
+  function startRunPoll() {
+    stopRunPoll();
+    S.runTimer = setInterval(function () {
+      if (!S.unit) { stopRunPoll(); return; }
+      api('/run?ws=' + enc(S.ws) + '&unit=' + enc(S.unit)).then(function (res) {
+        S.run = res;
+        renderRun(res);
+        if (!res.running && res.status !== 'starting') stopRunPoll();
+      }).catch(function () { stopRunPoll(); });
+    }, 1200);
+  }
+
+  function refreshRun() {
+    if (!S.unit) { renderRun(null); return Promise.resolve(); }
+    return api('/run?ws=' + enc(S.ws) + '&unit=' + enc(S.unit)).then(function (res) {
+      S.run = res;
+      renderRun(res);
+      if (res.running || res.status === 'starting') startRunPoll();
+    }).catch(function () { renderRun(null); });
+  }
+
+  // doRun：先把未落盘的改动写进去（改了就生效），再构建 + 在沙箱里跑。
+  function doRun(debug) {
+    if (!activeUnitOk()) return Promise.resolve();
+    showPanel('run');
+    $('dz-run-state').textContent = '构建中…';
+    $('dz-run-state').className = 'dz-run-state';
+    return flushManifest().then(function () { return flushSave(); }).then(function () {
+      return post('/run', { ws: S.ws, unit: S.unit, debug: !!debug });
+    }).then(function (res) {
+      if (!res) return;
+      renderRun(res);
+      if (!res.running) {
+        say(res.error || '没有跑起来', true);
+        return;
+      }
+      say(debug ? '调试模式已启动，日志与错误位置在下面' : '已运行', false);
+      startRunPoll();
+    }).catch(function (e) { say(e.message, true); });
+  }
+
+  function doStopRun() {
+    if (!S.unit) { say('先打开一个工程', true); return Promise.resolve(); }
+    return post('/run/stop', { ws: S.ws, unit: S.unit }).then(function () {
+      stopRunPoll();
+      say('已停止', false);
+      return refreshRun();
+    }).catch(function (e) { say(e.message, true); });
   }
 
   // ---------- 环境 ----------
@@ -1650,7 +1836,20 @@
       });
     });
 
-    $('dz-save').addEventListener('click', function () { saveActive(false); });
+    $('dz-run').addEventListener('click', function () { doRun(false); });
+    $('dz-debug').addEventListener('click', function () { doRun(true); });
+    $('dz-stop').addEventListener('click', doStopRun);
+    $('dz-run-panel').addEventListener('click', function () { doRun(false); });
+    $('dz-debug-panel').addEventListener('click', function () { doRun(true); });
+    $('dz-stop-panel').addEventListener('click', doStopRun);
+    $('dz-run-reload').addEventListener('click', function () {
+      var f = $('dz-run-frame');
+      if (f && f.src) { f.src = f.src.split('#')[0]; }
+    });
+    $('dz-run-open').addEventListener('click', function () {
+      var u = $('dz-run-url').textContent;
+      if (u) window.open(u, '_blank');
+    });
     bindFold('dz-tree-fold', 'tree-folded', '文件栏');
     bindFold('dz-side-fold', 'side-folded', '右侧面板', true);
     $('dz-issue-btn').addEventListener('click', function () { showPanel('problems'); });
@@ -1664,6 +1863,7 @@
         showPanel(b.dataset.p);
         if (b.dataset.p === 'manifest') renderManifest();
         if (b.dataset.p === 'probe') renderProbeOps();
+        if (b.dataset.p === 'run') refreshRun();
       });
     });
 
