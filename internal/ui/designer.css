@@ -542,6 +542,7 @@
 .dz-start-name { font-size: 13px; font-weight: 550; color: var(--txt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 26px; }
 .dz-start-path { font-size: 11.5px; color: var(--dim); font-family: var(--mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dz-start-meta { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.dz-start-meta:empty { display: none; }
 .dz-start-bad { font-size: 11.5px; color: var(--warn, #d97706); white-space: nowrap; }
 .dz-start-more {
   position: absolute; top: 5px; right: 5px; width: 22px; height: 22px;

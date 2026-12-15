@@ -149,7 +149,7 @@
           key: w.id + '|' + u.id, ws: w.id, unit: u.id,
           name: u.label || u.id,
           kind: u.kind, entry: u.entry, issues: u.issues,
-          exists: w.exists, path: path,
+          exists: u.exists, path: path,
           createdAt: w.created_at || '', lastOpenedAt: w.last_opened_at || ''
         });
       });
@@ -399,13 +399,17 @@
   }
 
   function projectMenu(anchor, p) {
-    showMenu(anchor, [
-      { label: '打开', run: function () { openProject(p.key); } },
-      { label: '打开所在文件夹', run: function () { revealProject(p); } },
-      { label: '属性', run: function () { projectInfo(p); } },
-      { sep: true },
-      { label: '移除', danger: true, run: function () { removeProject(p); } }
-    ]);
+    var items = [];
+    // 目录已不在时，「打开」与「打开所在文件夹」都依赖目录可解析，注定失败，
+    // 只保留「属性」「移除」。
+    if (p.exists) {
+      items.push({ label: '打开', run: function () { openProject(p.key); } });
+      items.push({ label: '打开所在文件夹', run: function () { revealProject(p); } });
+    }
+    items.push({ label: '属性', run: function () { projectInfo(p); } });
+    items.push({ sep: true });
+    items.push({ label: '移除', danger: true, run: function () { removeProject(p); } });
+    showMenu(anchor, items);
   }
 
   function revealProject(p) {
