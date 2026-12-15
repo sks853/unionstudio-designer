@@ -2,8 +2,8 @@ package scaffold
 
 // entryTmpl 是设计器生成的进程入口：一次性形态。
 // 平台拥有 main，插件作者不碰它；每次构建都会按清单重写一遍。
-const entryTmpl = `// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改。
-// 插件入口由平台提供，业务写在 plugin.go。
+const entryTmpl = `// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改，也不要另写 main。
+// 入口只做一件事：把插件挂到运行时上，握手、心跳、生命周期调度都在 SDK 里。
 package main
 
 import "unionstudio/platform/plugin/sdk"
@@ -14,8 +14,8 @@ func main() {
 `
 
 // entryServiceTmpl 是常驻形态的进程入口，生命周期同样由平台托管。
-const entryServiceTmpl = `// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改。
-// 插件入口由平台提供，业务写在 plugin.go。
+const entryServiceTmpl = `// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改，也不要另写 main。
+// 入口只做一件事：把插件挂到运行时上，握手、心跳、生命周期调度都在 SDK 里。
 package main
 
 import "unionstudio/platform/plugin/sdk"
@@ -25,11 +25,18 @@ func main() {
 }
 `
 
-// pluginTmpl 是作者唯一的业务文件：只实现回调，不写 main、不碰帧协议。
+// pluginTmpl 是作者唯一的业务文件：只写五个时态与响应回调，不写 main、不碰帧协议。
 const pluginTmpl = `// {{.Name}}：US 一次性插件。
 //
-// 这里只写业务：元信息（Describe）、响应（Handle），需要时补 Start / Stop / Status。
-// 进程入口、握手、帧读写与心跳都在 SDK 里，main.go 由设计器生成。
+// 入口由设计器生成，进程由 US 拉起；这里只写插件的五个时态和响应回调：
+//
+//	Create    进程起来、握手完成：读配置、建连、准备资源
+//	Start     开始对外服务
+//	Stop      平台要求停下：停止接新请求，等在途的收尾
+//	Destroy   退出前最后一步：释放句柄、落盘未写的状态
+//	Heartbeat 心跳上报的负载
+//
+// 五个时态都已在 sdk.Base 里有空实现，只覆盖用得上的那几个即可。
 package main
 
 import (
@@ -41,7 +48,9 @@ import (
 )
 
 // impl 是插件的全部实现。
-type impl struct{}
+type impl struct {
+	sdk.Base
+}
 
 // Describe 回答平台内置的「说明」请求：平台据此拿到展示名与能力清单。
 func (im *impl) Describe() plugin.Response {
@@ -51,6 +60,11 @@ func (im *impl) Describe() plugin.Response {
 		Version:      "{{.Version}}",
 		Capabilities: []string{ {{- range $i, $c := .Capabilities}}{{if $i}}, {{end}}"{{$c}}"{{- end}} },
 	}
+}
+
+// Create 在进程被 US 拉起、握手完成后调用一次：需要初始化的东西放这里。
+func (im *impl) Create(host *sdk.Host) error {
+	return nil
 }
 
 // Handle 是响应回调：平台每来一条请求调一次，返回值即响应。
@@ -75,11 +89,16 @@ func (im *impl) Handle(req plugin.Request, host *sdk.Host) plugin.Response {
 }
 `
 
-// pluginServiceTmpl 是常驻插件：Start 里起监听，Stop 里收尾，Status 上报负载。
+// pluginServiceTmpl 是常驻插件：Create 准备、Start 起监听、Stop 收尾、Heartbeat 上报负载。
 const pluginServiceTmpl = `// {{.Name}}：US 常驻插件。
 //
-// 这里只写业务：Start 起监听、Stop 收尾、Status 上报、Handle 应答。
-// 平台负责注入端口变量、托管进程、按心跳判断健康，入口在 SDK 里。
+// 入口由设计器生成，进程由 US 拉起并托管；这里只写五个时态和响应回调：
+//
+//	Create    读配置、准备资源
+//	Start     在平台注入的端口上起监听
+//	Stop      停止接新请求，等在途的收尾
+//	Destroy   释放句柄
+//	Heartbeat 心跳上报的连接数与作业数
 package main
 
 import (
@@ -96,8 +115,9 @@ import (
 	"unionstudio/platform/plugin/sdk"
 )
 
-// impl 是插件的全部实现；Start / Stop / Status 都是 SDK 的可选接口。
+// impl 是插件的全部实现；没覆盖的时态用 sdk.Base 的空实现。
 type impl struct {
+	sdk.Base
 	srv   *http.Server
 	conns int64
 }
@@ -110,6 +130,11 @@ func (im *impl) Describe() plugin.Response {
 		Version:      "{{.Version}}",
 		Capabilities: []string{ {{- range $i, $c := .Capabilities}}{{if $i}}, {{end}}"{{$c}}"{{- end}} },
 	}
+}
+
+// Create 在握手完成后调用一次：常驻插件在这里做启动前的准备。
+func (im *impl) Create(host *sdk.Host) error {
+	return nil
 }
 
 // Start 在平台注入的端口上起监听；端口值只能来自平台，插件不能自选。
@@ -150,8 +175,8 @@ func (im *impl) Stop(host *sdk.Host) error {
 	return im.srv.Shutdown(ctx)
 }
 
-// Status 是心跳里的负载：连接数与在跑的作业数。
-func (im *impl) Status() sdk.Status {
+// Heartbeat 是心跳里的负载：连接数与在跑的作业数。
+func (im *impl) Heartbeat() sdk.Status {
 	return sdk.Status{Connections: atomic.LoadInt64(&im.conns)}
 }
 

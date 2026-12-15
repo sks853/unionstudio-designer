@@ -567,10 +567,5 @@
 
 .dz-bar .mini[hidden], .dz-bar [hidden] { display: none !important; }
 
-/* 入口文件：设计器生成，只读，带「入口」标记 */
-.dz-node.entry .nm { color: var(--txt); }
-.dz-entry-tag {
-  margin-left: auto; font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 4px;
-  color: var(--dim2); border: 1px solid var(--line); white-space: nowrap;
-}
+/* 只读文件（清单、生成入口）：编辑区里灰掉光标，别让人以为能改 */
 .dz-code textarea[readonly] { color: var(--dim2); caret-color: transparent; }

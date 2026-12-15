@@ -175,7 +175,7 @@ import (
 	"unionstudio/platform/plugin/sdk"
 )
 
-func main() { sdk.ServeService(handle) }
+func main() { sdk.RunService(&impl{}) }
 
 func handle(req plugin.Request, host *sdk.Host) plugin.Response {
 	switch req.Op {
@@ -188,7 +188,7 @@ func handle(req plugin.Request, host *sdk.Host) plugin.Response {
 	mf := &plugin.Manifest{ID: "x", Name: "x", Version: "0.1.0", Kind: plugin.KindOneshot, Protocol: 1}
 	var found bool
 	for _, is := range idx.Diagnose(src, "main.go", mf) {
-		if is.Level == "warn" && strings.Contains(is.Message, "ServeService") {
+		if is.Level == "warn" && strings.Contains(is.Message, "RunService") {
 			found = true
 		}
 	}
@@ -235,7 +235,6 @@ import (
 	"unionstudio/platform/plugin"
 	"unionstudio/platform/plugin/sdk"
 )
-func main() { sdk.ServeService(handle) }
 func handle(req plugin.Request, host *sdk.Host) plugin.Response {
 	switch req.Op {
 	case "describe":
@@ -243,7 +242,17 @@ func handle(req plugin.Request, host *sdk.Host) plugin.Response {
 	}
 	return plugin.Response{}
 }`
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "plugin.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entry := `// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改，也不要另写 main。
+package main
+
+import "unionstudio/platform/plugin/sdk"
+
+func main() { sdk.RunService(&impl{}) }
+`
+	if err := os.WriteFile(filepath.Join(dir, "usentry_gen.go"), []byte(entry), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	st := idx.CheckUnit(dir)
@@ -265,11 +274,43 @@ func handle(req plugin.Request, host *sdk.Host) plugin.Response {
 func port() string { return plugin.PortEnv("http") }`
 	src = strings.Replace(src, `case "describe":`, `case "describe":
 	case "echo":`, 1)
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "plugin.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	st = idx.CheckUnit(dir)
 	if len(st.Issues) != 0 {
 		t.Fatalf("修正后仍有问题: %+v", st.Issues)
+	}
+}
+
+// 作者自己写 main 必须被拦下：插件没有主函数，入口归设计器。
+func TestCheckUnitRejectsUserMain(t *testing.T) {
+	idx := newIndex(t)
+	dir := filepath.Join(t.TempDir(), "self")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mf := `{"id":"self","name":"自跑","version":"0.1.0","kind":"oneshot","protocol":1,"entry":"self.exe","capabilities":["echo"]}`
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(mf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "self.exe"), []byte("stub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := `package main
+
+func main() {}
+`
+	if err := os.WriteFile(filepath.Join(dir, "boot.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, is := range idx.CheckUnit(dir).Issues {
+		if is.Level == "error" && strings.Contains(is.Message, "不能自己写 main") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("作者自写 main 应报错")
 	}
 }

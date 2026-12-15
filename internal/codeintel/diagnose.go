@@ -28,8 +28,8 @@ type Issue struct {
 }
 
 var (
-	reServe     = regexp.MustCompile(`\bsdk\.Serve\s*\(`)
-	reServeSvc  = regexp.MustCompile(`\bsdk\.ServeService\s*\(`)
+	reRun       = regexp.MustCompile(`\bsdk\.Run\s*\(`)
+	reRunSvc    = regexp.MustCompile(`\bsdk\.RunService\s*\(`)
 	reServeIO   = regexp.MustCompile(`\bsdk\.ServeIO\s*\(`)
 	reGoComment = regexp.MustCompile(`//[^\n]*`)
 )
@@ -61,19 +61,26 @@ func (idx *Index) Diagnose(src, path string, mf *plugin.Manifest) []Issue {
 		return dedupe(out)
 	}
 
+	// 插件没有自己的主函数：入口由设计器生成，作者只写五个时态与 Handle。
+	if !isGeneratedEntry([]byte(src)) {
+		if line, col, ok := userMainAt([]byte(src)); ok {
+			add("error", "插件不能自己写 main", "进程入口由设计器生成：初始化和收尾写在 Create / Destroy，服务写在 Start / Stop", line, col)
+		}
+	}
+
 	// 形态与清单是否一致：service 插件用一次性入口是常见错误，
 	// 平台侧的表现为"description 拿不到、心跳永远不来"。
 	if mf != nil {
 		switch mf.Kind {
 		case plugin.KindService:
-			if m := reServe.FindStringIndex(stripComments(src)); m != nil && !reServeSvc.MatchString(src) {
+			if m := reRun.FindStringIndex(stripComments(src)); m != nil && !reRunSvc.MatchString(src) {
 				line, col := offsetPos(fset, m[0])
-				add("warn", "清单是 service 形态，但入口用的是 sdk.Serve（一次性）", "常驻插件应使用 sdk.ServeService，否则平台收不到心跳", line, col)
+				add("warn", "清单是 service 形态，但入口按一次性插件生成（sdk.Run）", "常驻插件要用 sdk.RunService，否则平台收不到心跳", line, col)
 			}
 		default:
-			if m := reServeSvc.FindStringIndex(stripComments(src)); m != nil {
+			if m := reRunSvc.FindStringIndex(stripComments(src)); m != nil {
 				line, col := offsetPos(fset, m[0])
-				add("warn", "清单是 oneshot 形态，但入口用的是 sdk.ServeService（常驻）", "一次性插件应使用 sdk.Serve，进程处理完一帧就退出", line, col)
+				add("warn", "清单是 oneshot 形态，但入口按常驻插件生成（sdk.RunService）", "一次性插件要用 sdk.Run，处理完一帧就退出", line, col)
 			}
 		}
 	}
@@ -144,9 +151,9 @@ func (idx *Index) Diagnose(src, path string, mf *plugin.Manifest) []Issue {
 	}
 
 	// describe 现在有两种答法：在 Handle 里分支，或实现 Describe() 交给 SDK 应答；
-// 入口文件是设计器生成的（sdk.Run / sdk.RunService），不该按业务代码要求它。
-generatedEntry := strings.Contains(src, "sdk.Run(") || strings.Contains(src, "sdk.RunService(")
-if mf != nil && mf.Entry != "" && !generatedEntry && !strings.Contains(src, `"describe"`) && !strings.Contains(src, "Describe()") {
+	// 入口文件是设计器生成的（sdk.Run / sdk.RunService），不该按业务代码要求它。
+	generatedEntry := strings.Contains(src, "sdk.Run(") || strings.Contains(src, "sdk.RunService(")
+	if mf != nil && mf.Entry != "" && !generatedEntry && !strings.Contains(src, `"describe"`) && !strings.Contains(src, "Describe()") {
 		add("info", "没有应答「说明」请求", "平台靠「说明」取展示名与能力清单，缺失时列表里只剩目录名", 1, 1)
 	}
 
@@ -154,6 +161,33 @@ if mf != nil && mf.Entry != "" && !generatedEntry && !strings.Contains(src, `"de
 }
 
 func cleanParseMsg(msg string) string { return strings.TrimSpace(msg) }
+
+// generatedEntryMark 是设计器生成入口的头部标记。
+const generatedEntryMark = "由 UnionStudioDesigner 生成"
+
+// isGeneratedEntry 判断一段源码是不是设计器自己写的入口。
+func isGeneratedEntry(src []byte) bool {
+	head := src
+	if len(head) > 256 {
+		head = head[:256]
+	}
+	return strings.Contains(string(head), generatedEntryMark) &&
+		(strings.Contains(string(src), "sdk.Run(") || strings.Contains(string(src), "sdk.RunService("))
+}
+
+// userMainAt 找作者手写的 main：跳过注释行，返回行号与列号。
+func userMainAt(src []byte) (int, int, bool) {
+	for i, line := range strings.Split(string(src), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "//") {
+			continue
+		}
+		if strings.HasPrefix(t, "func main(") {
+			return i + 1, strings.Index(line, "func") + 1, true
+		}
+	}
+	return 0, 0, false
+}
 
 func stripComments(src string) string {
 	return reGoComment.ReplaceAllString(src, "")
@@ -307,6 +341,7 @@ func (idx *Index) CheckUnit(unitDir string) ManifestState {
 	}
 
 	// 汇总代码：能力与端口是"清单说要做、代码里真的做了没有"的对照面。
+	// 设计器生成的入口不参与汇总：它不是作者的代码。
 	var all strings.Builder
 	ents, _ := os.ReadDir(unitDir)
 	for _, e := range ents {
@@ -317,9 +352,18 @@ func (idx *Index) CheckUnit(unitDir string) ManifestState {
 		if err != nil {
 			continue
 		}
+		if isGeneratedEntry(b) {
+			continue
+		}
 		st.Code = append(st.Code, e.Name())
 		all.Write(b)
 		all.WriteString("\n")
+		// 插件没有自己的主函数：作者写的 main 会让插件绕过平台自己跑起来。
+		if line, col, ok := userMainAt(b); ok {
+			st.Issues = append(st.Issues, Issue{Level: "error", Source: "code", Path: e.Name(), Line: line, Col: col,
+				Message: "插件不能自己写 main",
+				Hint:    "进程入口由设计器生成：初始化和收尾写在 Create / Destroy，服务写在 Start / Stop，别让插件自己从头跑"})
+		}
 	}
 	src := all.String()
 	st.Ops = Ops(src)

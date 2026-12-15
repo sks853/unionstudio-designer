@@ -31,6 +31,9 @@ const (
 	FormatTag = "uspp"
 	// legacyMeta 是旧版元文件名，只用于在文件树里藏起来，不再读写。
 	legacyMeta = "designer.workspace.json"
+	// EntryFileName 是设计器生成的进程入口：插件没有自己的 main，
+	// 这个文件由构建前自动重写，文件树里不出现。
+	EntryFileName = "usentry_gen.go"
 
 	// UnitUSPlugin 是 US 插件单元：有 plugin.json，可能有 Go 进程。
 	UnitUSPlugin = "us-plugin"
@@ -594,4 +597,3 @@ func Slug(s string) string {
 
 // Now 返回带时区的 ISO 时间串。
 func Now() string { return time.Now().Format(time.RFC3339) }
-

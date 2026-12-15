@@ -48,6 +48,10 @@ func (m *Module) handleBuild(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "entry_failed", err.Error())
 		return
 	}
+	if msg := userMainBlock(dir); msg != "" {
+		fail(w, http.StatusBadRequest, "user_main", msg)
+		return
+	}
 	res := m.run.Build(r.Context(), dir, st.Manifest.Entry)
 	writeJSON(w, http.StatusOK, res)
 }
@@ -80,6 +84,10 @@ func (m *Module) handlePublish(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := scaffold.EnsureEntry(dir, st.Manifest); err != nil {
 			fail(w, http.StatusInternalServerError, "entry_failed", err.Error())
+			return
+		}
+		if msg := userMainBlock(dir); msg != "" {
+			fail(w, http.StatusBadRequest, "user_main", msg)
 			return
 		}
 		build = m.run.Build(r.Context(), dir, st.Manifest.Entry)
@@ -131,6 +139,10 @@ func (m *Module) handleInstall(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := scaffold.EnsureEntry(dir, mf); err != nil {
 			fail(w, http.StatusInternalServerError, "entry_failed", err.Error())
+			return
+		}
+		if msg := userMainBlock(dir); msg != "" {
+			fail(w, http.StatusBadRequest, "user_main", msg)
 			return
 		}
 		build = m.run.Build(r.Context(), dir, mf.Entry)

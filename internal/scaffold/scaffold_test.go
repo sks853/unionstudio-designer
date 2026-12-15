@@ -38,7 +38,7 @@ func TestCreateOneshot(t *testing.T) {
 	if err := Create(dir, spec); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	for _, name := range []string{"plugin.json", "main.go", "plugin.go", "go.mod", "README.md", ".gitignore"} {
+	for _, name := range []string{"plugin.json", EntryFile, "plugin.go", "go.mod", "README.md", ".gitignore"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("缺文件 %s: %v", name, err)
 		}
@@ -80,12 +80,12 @@ func TestCreateOneshot(t *testing.T) {
 	if !strings.Contains(string(src), "func (im *impl) Describe()") || !strings.Contains(string(src), "func (im *impl) Handle(") {
 		t.Fatal("plugin.go 应实现 Describe 与 Handle 回调")
 	}
-	entry, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	entry, err := os.ReadFile(filepath.Join(dir, EntryFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(entry), "sdk.Run(&impl{})") {
-		t.Fatal("main.go 应由设计器生成并调用 sdk.Run")
+		t.Fatal("生成入口应由设计器生成并调用 sdk.Run")
 	}
 
 	gomod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -125,13 +125,14 @@ func TestCreateServiceAndPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(code), "func (im *impl) Start(") || !strings.Contains(string(code), "func (im *impl) Stop(") {
-		t.Fatal("service 应实现 Start / Stop 生命周期回调")
+	if !strings.Contains(string(code), "func (im *impl) Start(") || !strings.Contains(string(code), "func (im *impl) Stop(") ||
+		!strings.Contains(string(code), "func (im *impl) Heartbeat(") {
+		t.Fatal("service 应实现 Start / Stop / Heartbeat 三个时态")
 	}
 	if !strings.Contains(string(code), `plugin.PortEnv("http")`) {
 		t.Fatal("service 模板应读取注入端口")
 	}
-	entry, err := os.ReadFile(filepath.Join(svc, "main.go"))
+	entry, err := os.ReadFile(filepath.Join(svc, EntryFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,5 +171,50 @@ func TestNormalizeDefaults(t *testing.T) {
 	}
 	if got := strings.Join(s.Capabilities, ","); got != "回显,报时,求和" {
 		t.Fatalf("缺省能力不对: %+v", s.Capabilities)
+	}
+}
+
+// 作者自己写 main 要被认出来；设计器生成的入口不算。
+func TestCheckUserMain(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "boot.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := CheckUserMain(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || !strings.HasPrefix(hits[0], "boot.go:") {
+		t.Fatalf("应认出 boot.go 里的 main: %+v", hits)
+	}
+
+	entry := "// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改，也不要另写 main。\npackage main\n\nfunc main() {}\n"
+	if err := os.WriteFile(filepath.Join(dir, EntryFile), []byte(entry), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hits, err = CheckUserMain(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("生成入口不该被算成作者写的 main: %+v", hits)
+	}
+}
+
+// 旧版本留下的 main.go（带生成标记）在重写入口时应当被清掉。
+func TestEnsureEntryDropsStaleMain(t *testing.T) {
+	dir := t.TempDir()
+	stale := "// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改。\npackage main\n\nfunc main() {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteEntry(dir, plugin.KindOneshot, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "main.go")); err == nil {
+		t.Fatal("旧的 main.go 应被删除")
+	}
+	if _, err := os.Stat(filepath.Join(dir, EntryFile)); err != nil {
+		t.Fatalf("新入口没写出来: %v", err)
 	}
 }

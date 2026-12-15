@@ -125,6 +125,9 @@ func Tree(root string, limit int) ([]Entry, error) {
 		if !d.IsDir() && strings.EqualFold(name, legacyMeta) {
 			return nil // 旧版工作区元文件已废弃，不再出现在工程文件树里
 		}
+		if !d.IsDir() && strings.EqualFold(name, EntryFileName) {
+			return nil // 生成入口归设计器，作者不需要看到它，更不需要改它
+		}
 		if d.IsDir() {
 			if name == ".designer" || name == ".git" || name == "node_modules" || name == "bin" {
 				return filepath.SkipDir

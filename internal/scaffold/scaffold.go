@@ -182,8 +182,12 @@ func Create(dir string, spec Spec) error {
 	return workspace.WriteFileAtomic(filepath.Join(dir, ".gitignore"), []byte("# 构建产物与工作区缓存\n*.exe\n"+spec.ID+"\n.designer/\n"))
 }
 
-// EntryFile 是设计器拥有的进程入口文件名；编辑器里只读，构建前重写。
-const EntryFile = "main.go"
+// EntryFile 是设计器拥有的进程入口文件名。它不是作者的代码：文件树里不显示，
+// 每次构建由设计器重写。作者写的只有 plugin.go 里的五个时态回调。
+const EntryFile = workspace.EntryFileName
+
+// entryMarker 是生成入口的头部标记，用来认出"这是我们写的"，从而安全地清理旧文件。
+const entryMarker = "由 UnionStudioDesigner 生成"
 
 // EntryOwned 判断某个相对路径是不是设计器维护的入口文件。
 func EntryOwned(rel string) bool {
@@ -199,7 +203,63 @@ func WriteEntry(dir, kind, id string) error {
 	if err := writeGo(filepath.Join(dir, EntryFile), tmpl, Spec{ID: id, Kind: kind}); err != nil {
 		return err
 	}
+	return dropStaleEntry(dir, EntryFile)
+}
+
+// dropStaleEntry 删掉以前版本留下的、同样由设计器生成的旧入口（例如 main.go）。
+// 只删带生成标记的文件：作者自己写的同名文件不碰，交给 CheckUserMain 去报错。
+func dropStaleEntry(dir, keep string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.EqualFold(name, keep) || !strings.HasSuffix(strings.ToLower(name), ".go") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		if !strings.Contains(string(raw[:min(len(raw), 256)]), entryMarker) {
+			continue
+		}
+		if strings.Contains(string(raw), "func main(") {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
 	return nil
+}
+
+// CheckUserMain 找出作者自己写的 main 函数：插件没有自己的主函数，
+// 入口只有设计器生成的那一个。返回相对路径（含行号）供界面直接展示。
+func CheckUserMain(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var hits []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(name), ".go") || strings.EqualFold(name, EntryFile) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		for i, line := range strings.Split(string(raw), "\n") {
+			t := strings.TrimSpace(line)
+			if strings.HasPrefix(t, "//") {
+				continue
+			}
+			if strings.HasPrefix(t, "func main(") {
+				hits = append(hits, fmt.Sprintf("%s:%d", name, i+1))
+			}
+		}
+	}
+	return hits, nil
 }
 
 // EnsureEntry 在构建前把入口文件拉回正轨：作者误改、误删都能自动恢复。
@@ -277,8 +337,9 @@ func readme(s Spec) string {
 		fmt.Fprintf(&b, "- 能力：%s\n", strings.Join(s.Capabilities, ", "))
 	}
 	if s.Kind != KindPage {
-		b.WriteString("\n业务写在 `plugin.go`：Describe 给元信息，Handle 应答请求，常驻形态还有 Start / Stop / Status。\n")
-		b.WriteString("`main.go` 是设计器生成的入口（`sdk.Run` / `sdk.RunService`），每次构建都会重写，不要手改。\n")
+		b.WriteString("\n业务写在 `plugin.go`：插件没有自己的 main，只有五个时态和一个响应回调。\n")
+		b.WriteString("`Create` / `Start` / `Stop` / `Destroy` / `Heartbeat` 由 US 拉起的运行时按序调度，`Handle` 应答平台请求。\n")
+		b.WriteString("`" + EntryFile + "` 是设计器生成的入口，文件树里不显示，每次构建都会重写。\n")
 	}
 	b.WriteString("\n在 UnionStudio Designer 里点「构建 → 联调 → 安装」即可完成一次闭环。\n")
 	return b.String()

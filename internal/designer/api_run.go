@@ -67,6 +67,10 @@ func (m *Module) handleRunStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "修入口失败：" + err.Error()})
 		return
 	}
+	if msg := userMainBlock(dir); msg != "" {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": msg})
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 200*time.Second)
 	defer cancel()
 	build := m.run.Build(ctx, dir, mf.Entry)

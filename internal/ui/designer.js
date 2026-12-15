@@ -224,7 +224,7 @@
       renderBar();
       var has = function (p) { return S.tree.some(function (e) { return !e.dir && e.path === p; }); };
       if (!S.tabs.length) {
-        var pick = has('main.go') ? 'main.go' : (has('plugin.json') ? 'plugin.json' : '');
+        var pick = has('plugin.go') ? 'plugin.go' : (has('plugin.json') ? 'plugin.json' : '');
         if (pick) {
           openFile(pick);
         } else {
@@ -528,12 +528,11 @@
             '<span class="us-ic">' + ic + '</span><span class="nm">' + esc(n.name) + '</span></div>');
           if (!isCol) walk(n, depth + 1);
         } else {
-          var isEntry = n.path === 'main.go';
-          out.push('<div class="dz-node' + sel + (n.path === S.active ? ' active' : '') + (isEntry ? ' entry' : '') + '" data-file="' + esc(n.path) + '" title="' + (isEntry ? '入口文件由设计器生成，每次构建会重写' : '') + '">' +
+          var locked = n.path === 'plugin.json';
+          out.push('<div class="dz-node' + sel + (n.path === S.active ? ' active' : '') + '" data-file="' + esc(n.path) + '">' +
             '<span class="dz-ind">' + ind + '</span><span class="dz-arrow"></span>' +
             '<span class="us-ic">' + ic + '</span><span class="nm">' + esc(n.name) + '</span>' +
-            (isEntry ? '<span class="dz-entry-tag">入口</span>' : '') +
-            (n.path === 'plugin.json' || isEntry ? '' : '<button class="x" data-rm="' + esc(n.path) + '" title="删除文件">×</button>') +
+            (locked ? '' : '<button class="x" data-rm="' + esc(n.path) + '" title="删除文件">×</button>') +
             '</div>');
         }
       });
@@ -726,7 +725,7 @@
     if (t.editable === false) {
       // 自动保存/关闭工程也会走到这里，别把这条提示当成“出错”弹给用户；
       // 只有用户主动保存只读文件时才提示。
-      if (!quiet) say('main.go 是设计器生成的入口，业务写在 plugin.go', false);
+      if (!quiet) say('这是只读文件；插件业务写在 plugin.go', false);
       return Promise.resolve();
     }
     if (!t.dirty) return Promise.resolve();

@@ -74,7 +74,7 @@ func (m *Module) handleFilePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if scaffold.EntryOwned(req.Path) {
-		fail(w, http.StatusForbidden, "entry_owned", "main.go 是设计器生成的入口（sdk.Run / sdk.RunService），业务写在 plugin.go")
+		fail(w, http.StatusForbidden, "entry_owned", "入口由设计器生成，插件只能写五个时态和 Handle，业务写 plugin.go")
 		return
 	}
 	if req.BaseMtime != "" {
@@ -128,7 +128,7 @@ func (m *Module) handleFileOp(w http.ResponseWriter, r *http.Request) {
 	switch req.Op {
 	case "new":
 		if scaffold.EntryOwned(req.Path) {
-			fail(w, http.StatusForbidden, "entry_owned", "main.go 是设计器生成的入口，不需要手写")
+			fail(w, http.StatusForbidden, "entry_owned", "入口由设计器生成，不需要也不能手写")
 			return
 		}
 		if !workspace.Editable(req.Path) {
@@ -154,7 +154,7 @@ func (m *Module) handleFileOp(w http.ResponseWriter, r *http.Request) {
 		}
 	case "rename":
 		if scaffold.EntryOwned(req.Path) || scaffold.EntryOwned(req.To) {
-			fail(w, http.StatusForbidden, "entry_owned", "main.go 是设计器生成的入口，不能改名或改名到它")
+			fail(w, http.StatusForbidden, "entry_owned", "入口由设计器生成，不能改名或改名到它")
 			return
 		}
 		to, err := workspace.SafeJoin(dir, req.To)
@@ -177,7 +177,7 @@ func (m *Module) handleFileOp(w http.ResponseWriter, r *http.Request) {
 	case "delete":
 		rel := filepath.ToSlash(req.Path)
 		if scaffold.EntryOwned(rel) {
-			fail(w, http.StatusForbidden, "entry_owned", "main.go 是设计器生成的入口，构建前会自动重建，不需要删")
+			fail(w, http.StatusForbidden, "entry_owned", "入口由设计器生成，构建前会自动重建，不需要删")
 			return
 		}
 		if rel == "plugin.json" || strings.HasPrefix(rel, ".git") {
