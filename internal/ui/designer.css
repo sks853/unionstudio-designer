@@ -24,8 +24,6 @@
 .dz-sep { width: 1px; height: 18px; background: var(--line2); margin: 0 2px; }
 .dz-envbar { position: relative; }
 .dz-env-toggle.on { color: var(--txt); border-color: var(--line3); }
-.dz-caret { display: inline-block; font-size: 9px; color: var(--dim2); margin-left: 2px; transition: transform .15s; }
-.dz-env-toggle.on .dz-caret { transform: rotate(180deg); }
 .dz-env-pop {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
   width: min(560px, 78vw); padding: 10px 12px;
@@ -309,7 +307,6 @@
 .dz-dbg-state.running { color: var(--ok, #59c37a); }
 .dz-dbg-state.stopped { color: var(--warn); }
 .dz-dbg-state.failed { color: var(--err); }
-.dz-dbg-hint { font-size: 10.5px; line-height: 1.6; color: var(--dim2); }
 /* 端点行：地址、调试器进程号、程序名。没有它们，用户既接不上，也找不着进程。 */
 .dz-dbg-meta {
   font-family: var(--mono); font-size: 10px; color: var(--dim2); line-height: 1.7;

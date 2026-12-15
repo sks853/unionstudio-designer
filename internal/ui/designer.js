@@ -2436,8 +2436,6 @@
   };
   var paneOn = { side: 'manifest', bottom: 'problems' };
 
-  function paneActive(which) { return paneOn[which]; }
-
   function showPanel(name) {
     var which = PANE_OF[name];
     if (which) paneOn[which] = name;

@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | GET | `/api/designer/state` | 一次性给出工作区列表、当前工作区与单元、索引统计、US 根、Go 版本、本实例插件池 |
 | POST | `/api/designer/workspaces` | `{name}` 新建并登记 |
-| POST | `/api/designer/workspaces/open` | `{path}` 登记一个已有目录（相对 `run/workspaces` 或绝对路径） |
+| POST | `/api/designer/workspaces/open` | `{path}` 登记一个已有目录（相对 `run/projects` 或绝对路径） |
 | POST | `/api/designer/workspaces/active` | `{id}` 切换当前工作区 |
 | POST | `/api/designer/workspaces/remove` | `{id}` 只摘登记，不删目录 |
 
@@ -59,7 +59,7 @@ GET 返回 `{ok, manifest, issues, ops}`；`ops` 是代码里 `switch req.Op` �
 | 方法 | 路径 | 请求 | 说明 |
 | --- | --- | --- | --- |
 | POST | `/api/designer/build` | `{ws, unit}` | `{ok, output, ms, exe, error}` |
-| POST | `/api/designer/package` | `{ws, unit}` | `{ok, build, package:{path,size,files}, error}` |
+| POST | `/api/designer/publish` | `{ws, unit}` | `{ok, build, package:{path,size}, error}` |
 | POST | `/api/designer/install` | `{ws, unit}` | 构建 → 打包 → 安装 → 回查 `{ok, install, plugin, service_error}` |
 
 打包只收运行期文件：`plugin.json`、`entry`、`page.html` / `README.md` / `LICENSE`，以及 `assets static web public templates pages` 这些目录。zip 是扁平结构，平台安装接口按包根读清单。
