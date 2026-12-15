@@ -508,6 +508,9 @@
     $('dz-tree-title').textContent = '文件';
     $('dz-tree-title').title = S.unitView && S.unitView.label ? S.unitView.label : (S.unit || '文件');
     var tree = buildTree(S.tree);
+    // innerHTML 重画会把滚动位置带回顶部：展开/收起、刷新都会走这里，
+    // 人在树中间操作时界面不该自己跳走。
+    var keepTop = host.scrollTop;
     // 选中的东西已经不在了（改过名、删过文件）就别继续指着它。
     if (S.selPath && !S.tree.some(function (e) { return e.path === S.selPath; }) && !dirExists(tree, S.selPath)) {
       S.selPath = '';
@@ -539,6 +542,7 @@
     };
     walk(tree, 0);
     host.innerHTML = out.join('') || '<div class="dz-tree-empty">空目录</div>';
+    host.scrollTop = keepTop;
     paintSelPath();
     // 目录：单击只选中，双击才是展开/收纳；三角本身单击即可展开（和编辑器一致）。
     host.querySelectorAll('[data-dir]').forEach(function (el) {
