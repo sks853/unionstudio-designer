@@ -148,7 +148,7 @@
         out.push({
           key: w.id + '|' + u.id, ws: w.id, unit: u.id,
           name: u.label || u.id,
-          kind: u.kind, entry: u.entry, issues: u.issues,
+          kind: u.kind, issues: u.issues,
           exists: u.exists, path: path,
           createdAt: w.created_at || '', lastOpenedAt: w.last_opened_at || ''
         });

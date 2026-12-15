@@ -19,7 +19,6 @@ import (
 type unitView struct {
 	workspace.Unit
 	Kind   string `json:"kind"`
-	Entry  string `json:"entry,omitempty"`
 	Issues int    `json:"issues"`
 	Exists bool   `json:"exists"`
 }
@@ -89,7 +88,6 @@ func (m *Module) unitViews(ws *workspace.Workspace) []unitView {
 			}
 			if st.Manifest != nil {
 				vv.Kind = st.Manifest.Kind
-				vv.Entry = st.Manifest.Entry
 				if st.Manifest.Kind == plugin.KindOneshot && st.Manifest.Entry == "" {
 					vv.Kind = "page"
 				}
@@ -250,9 +248,6 @@ func (m *Module) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// 插件属性同时记进工程文件：以后打开 .uspp 不必先读清单才知道这是什么形态。
 	unit.Kind = spec.Kind
-	if unit.Type != workspace.UnitUSPage {
-		unit.Entry = scaffold.ExeName(id)
-	}
 	if err := ws2.AddUnit(unit); err != nil {
 		fail(w, http.StatusInternalServerError, "register_failed", err.Error())
 		return
@@ -383,9 +378,6 @@ func (m *Module) handleUnitCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if unit.Type == "" {
 		unit.Type = workspace.UnitUSPlugin
-	}
-	if unit.Type != workspace.UnitUSPage {
-		unit.Entry = scaffold.ExeName(req.ID)
 	}
 	if err := ws2.AddUnit(unit); err != nil {
 		fail(w, http.StatusInternalServerError, "register_failed", err.Error())

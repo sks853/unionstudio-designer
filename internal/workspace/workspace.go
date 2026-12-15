@@ -50,8 +50,6 @@ type Unit struct {
 	CreatedAt string `json:"created_at"`
 	// Manifest 是插件清单相对单元目录的路径，空表示 plugin.json。
 	Manifest string `json:"manifest,omitempty"`
-	// Entry 是插件入口，只有进程类插件才有。
-	Entry string `json:"entry,omitempty"`
 	// Kind 是插件类型（oneshot / service / page），来自插件属性。
 	Kind string `json:"kind,omitempty"`
 }
@@ -274,7 +272,7 @@ func Adopt(dir string) (*Workspace, error) {
 	w := &Workspace{Format: FormatTag, Schema: Schema, Name: name, CreatedAt: Now(), root: abs}
 	w.Units = []Unit{{
 		ID: id, Type: UnitUSPlugin, Dir: ".", Label: name, CreatedAt: Now(),
-		Manifest: "plugin.json", Entry: probe.Entry, Kind: probe.Kind,
+		Manifest: "plugin.json", Kind: probe.Kind,
 	}}
 	if probe.Kind == "page" || (probe.Kind == "" && probe.Entry == "") {
 		w.Units[0].Type = UnitUSPage

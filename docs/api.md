@@ -14,7 +14,7 @@
 | POST | `/api/designer/workspaces/active` | `{id}` 切换当前工作区 |
 | POST | `/api/designer/workspaces/remove` | `{id}` 只摘登记，不删目录 |
 
-`state` 里的单元视图：`{id, label, type, kind, entry, exists, issues}`；`issues` 是该单元清单层面的问题数，用来在单元栏直接标红。
+`state` 里的单元视图：`{id, label, type, kind, exists, issues}`；`kind` 来自清单，`issues` 是该单元清单层面的问题数，用来在单元栏直接标红。入口文件名不进载荷：它在清单里，构建与运行都以清单为准。
 
 ## 单元
 
