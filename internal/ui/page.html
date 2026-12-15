@@ -3,7 +3,7 @@
 <link rel="stylesheet" href="/designer/assets/designer.css">
 
 <div class="dz" id="page-designer" spellcheck="false">
-  <div class="dz-bar">
+  <div class="dz-bar" id="dz-bar">
     <label class="dz-lbl" for="dz-ws" id="dz-ws-lbl">工程</label>
     <select id="dz-ws" class="dz-sel" aria-label="切换最近工程"></select>
     <span class="dz-ws-one" id="dz-ws-one" hidden></span>
@@ -11,7 +11,7 @@
     <button type="button" class="mini ghost" id="dz-ws-open">打开工程</button>
     <button type="button" class="mini ghost" id="dz-ws-close">关闭</button>
     <span class="dz-grow"></span>
-    <div class="dz-tools">
+    <div class="dz-tools" id="dz-tools">
       <button type="button" class="dz-ico-btn" id="dz-build" title="构建（Ctrl+B）"><svg viewBox="0 0 16 16"><path d="M10.6 2.4a3.4 3.4 0 0 0-4.3 4.4L2.6 10.5a1.2 1.2 0 0 0 0 1.7l1.2 1.2a1.2 1.2 0 0 0 1.7 0l3.7-3.7a3.4 3.4 0 0 0 4.4-4.3l-2 2-1.9-.4-.4-1.9z"/></svg></button>
       <button type="button" class="dz-ico-btn go" id="dz-run" title="运行（Ctrl+R）"><svg viewBox="0 0 16 16"><path class="fill" d="M5 3.4l7.8 4.6L5 12.6z"/></svg></button>
       <button type="button" class="dz-ico-btn" id="dz-debug" title="调试（Ctrl+D）"><svg viewBox="0 0 16 16"><ellipse cx="8" cy="9.2" rx="3" ry="3.8"/><path d="M5 9H2.8M13.2 9H11M5.6 6.2L3.9 4.6M10.4 6.2l1.7-1.6M5.6 12.2l-1.7 1.6M10.4 12.2l1.7 1.6M8 5.4V3.6"/></svg></button>

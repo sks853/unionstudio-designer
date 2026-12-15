@@ -95,17 +95,24 @@
 
   var msgTimer = 0;
   function say(text, bad) {
+    var bar = document.querySelector('.dz-bar');
     var el = document.querySelector('.dz-msg');
     if (!el) {
       el = document.createElement('span');
       el.className = 'dz-msg';
       el.style.cssText = 'font-size:11px;color:var(--dim);max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-      document.querySelector('.dz-bar').appendChild(el);
+      bar.appendChild(el);
     }
     el.textContent = text || '';
     el.style.color = bad ? 'var(--err)' : 'var(--ok)';
+    // 开始页把顶栏整体收起了，但"打不开这个工程"这种事必须能看见：
+    // 有话说的时候把顶栏露出来，说完再收回去。
+    if (bar) bar.hidden = !text && S.start;
     clearTimeout(msgTimer);
-    msgTimer = setTimeout(function () { el.textContent = ''; }, 5000);
+    msgTimer = setTimeout(function () {
+      el.textContent = '';
+      if (bar && S.start) bar.hidden = true;
+    }, 5000);
   }
 
   // 多行字段按内容自动长高：先归零再取 scrollHeight，避免越改越高。
@@ -283,6 +290,10 @@
     $('dz-ws-one').hidden = on;
     $('dz-ws-lbl').hidden = on;
     $('dz-ws-close').hidden = on;
+    // 没有工程就没有构建、运行、调试、停止可谈：连那条空工具栏一起收掉，
+    // 不留一排点不动的图标在那儿问"这是干什么的"。
+    var bar = $('dz-bar');
+    if (bar) bar.hidden = on;
   }
 
   function renderStart() {
@@ -802,6 +813,11 @@
   function setEditor(text) {
     var ta = $('dz-ta');
     ta.value = text || '';
+    // 换文件从第一行看起：光标回到 0，滚动也回到 0。
+    // 只清滚动不清光标没用——浏览器会把光标位置滚进视野，等于又跳到底部。
+    try { ta.setSelectionRange(0, 0); } catch (e) { /* 只读时不支持，忽略 */ }
+    ta.scrollTop = 0; ta.scrollLeft = 0;
+    $('dz-gutter').scrollTop = 0;
     renderHighlight();
     renderGutter();
     updatePos();
@@ -1060,8 +1076,10 @@
     var src = ta.value;
     var html = lang === 'go' ? highlightGo(src) : (lang === 'json' ? highlightJSON(src) : (lang === 'html' ? highlightHTML(src) : esc(src)));
     var hl = $('dz-hl');
+    // 高亮层和输入层用同一套 padding 与行高，直接对齐同一份滚动量即可：
+    // 位移加在外层会连可视区一起挪走，等于把代码推出屏幕。
     hl.innerHTML = html + '\n';
-    hl.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)';
+    syncScroll();
   }
 
   function renderGutter() {
@@ -1341,7 +1359,11 @@
 
   function syncScroll() {
     var ta = $('dz-ta');
-    $('dz-hl').style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)';
+    // 高亮层自己就是个定高溢出盒：把和输入框一模一样的滚动量交给浏览器，
+    // 行高、padding 都不用我再算一遍，也就不会出现"差半行"。
+    var hl = $('dz-hl');
+    hl.scrollTop = ta.scrollTop;
+    hl.scrollLeft = ta.scrollLeft;
     $('dz-gutter').scrollTop = ta.scrollTop;
   }
 
