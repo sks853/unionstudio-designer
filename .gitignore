@@ -15,3 +15,5 @@
 .idea/
 .DS_Store
 Thumbs.db
+# 运行日志（实例根下的 logs/ 也属本机数据）
+/logs/
