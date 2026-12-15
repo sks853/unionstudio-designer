@@ -21,6 +21,8 @@
     unitView: null,
     tree: [],
     collapsed: {},
+    // selPath 是文件树里被点中的那一项（相对路径）：单击只选中，双击才打开/展开。
+    selPath: '',
     tabs: [],
     active: '',
     manifest: null,
@@ -174,7 +176,7 @@
       if (!keepIt) {
         stopRunPoll(); stopDebugPoll();
         S.ws = ''; S.unit = ''; S.unitView = null;
-        S.tree = []; S.tabs = []; S.active = '';
+        S.tree = []; S.tabs = []; S.active = ''; S.selPath = '';
         S.manifest = null; S.draft = null;
         S.dbg = null; S.bps = {};
       }
@@ -480,7 +482,8 @@
       parts.forEach(function (p, i) {
         var last = i === parts.length - 1;
         if (!cur.children[p]) {
-          cur.children[p] = { name: p, dir: !last, path: parts.slice(0, i + 1).join('/'), children: {}, order: [], entry: last ? e : null };
+          // 最后一段要看接口给的 dir：空目录本身也是一条记录，不能当成文件画出来。
+          cur.children[p] = { name: p, dir: last ? !!e.dir : true, path: parts.slice(0, i + 1).join('/'), children: {}, order: [], entry: last ? e : null };
           cur.order.push(p);
         }
         cur = cur.children[p];
@@ -505,6 +508,10 @@
     $('dz-tree-title').textContent = '文件';
     $('dz-tree-title').title = S.unitView && S.unitView.label ? S.unitView.label : (S.unit || '文件');
     var tree = buildTree(S.tree);
+    // 选中的东西已经不在了（改过名、删过文件）就别继续指着它。
+    if (S.selPath && !S.tree.some(function (e) { return e.path === S.selPath; }) && !dirExists(tree, S.selPath)) {
+      S.selPath = '';
+    }
     var out = [];
     var walk = function (node, depth) {
       node.order.forEach(function (k) {
@@ -513,15 +520,16 @@
         var ind = '';
         for (var i = 0; i < depth; i++) ind += '<i></i>';
         var ic = window.USIcons ? window.USIcons.html(n.name, n.dir, !isCol) : '';
+        var sel = n.path === S.selPath ? ' sel' : '';
         if (n.dir) {
-          out.push('<div class="dz-node dir" data-dir="' + esc(n.path) + '">' +
+          out.push('<div class="dz-node dir' + sel + '" data-dir="' + esc(n.path) + '">' +
             '<span class="dz-ind">' + ind + '</span>' +
             '<span class="dz-arrow' + (isCol ? '' : ' open') + '"><svg viewBox="0 0 16 16"><path d="M6 3.5l4.6 4.5L6 12.5"/></svg></span>' +
             '<span class="us-ic">' + ic + '</span><span class="nm">' + esc(n.name) + '</span></div>');
           if (!isCol) walk(n, depth + 1);
         } else {
           var isEntry = n.path === 'main.go';
-          out.push('<div class="dz-node' + (n.path === S.active ? ' active' : '') + (isEntry ? ' entry' : '') + '" data-file="' + esc(n.path) + '" title="' + (isEntry ? '入口文件由设计器生成，每次构建会重写' : '') + '">' +
+          out.push('<div class="dz-node' + sel + (n.path === S.active ? ' active' : '') + (isEntry ? ' entry' : '') + '" data-file="' + esc(n.path) + '" title="' + (isEntry ? '入口文件由设计器生成，每次构建会重写' : '') + '">' +
             '<span class="dz-ind">' + ind + '</span><span class="dz-arrow"></span>' +
             '<span class="us-ic">' + ic + '</span><span class="nm">' + esc(n.name) + '</span>' +
             (isEntry ? '<span class="dz-entry-tag">入口</span>' : '') +
@@ -532,15 +540,23 @@
     };
     walk(tree, 0);
     host.innerHTML = out.join('') || '<div class="dz-tree-empty">空目录</div>';
+    paintSelPath();
+    // 目录：单击只选中，双击才是展开/收纳；三角本身单击即可展开（和编辑器一致）。
     host.querySelectorAll('[data-dir]').forEach(function (el) {
-      el.addEventListener('click', function () {
+      el.addEventListener('click', function (ev) {
         var p = el.dataset.dir;
-        if (S.collapsed[p]) delete S.collapsed[p]; else S.collapsed[p] = true;
-        renderTree();
+        if (ev.target.closest('.dz-arrow')) { toggleDirNode(p); return; }
+        selectPath(p);
       });
+      el.addEventListener('dblclick', function () { toggleDirNode(el.dataset.dir); });
     });
+    // 文件：单击只选中，双击打开到编辑器。
     host.querySelectorAll('[data-file]').forEach(function (el) {
       el.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-rm]')) return;
+        selectPath(el.dataset.file);
+      });
+      el.addEventListener('dblclick', function (ev) {
         if (ev.target.closest('[data-rm]')) return;
         openFile(el.dataset.file);
       });
@@ -551,6 +567,48 @@
         removeFile(btn.dataset.rm);
       });
     });
+  }
+
+  // renderTree 之外的小工具：展开/收纳、判断某个目录还在不在、画选中路径。
+
+  function toggleDirNode(p) {
+    if (S.collapsed[p]) delete S.collapsed[p];
+    else {
+      S.collapsed[p] = true;
+      // 收起时把焦点落到目录自己身上，别让底栏指着一个已经看不见的子项。
+      if (S.selPath.indexOf(p + '/') === 0) S.selPath = p;
+    }
+    renderTree();
+  }
+
+  function dirExists(tree, path) {
+    var parts = String(path || '').split('/');
+    var cur = tree;
+    for (var i = 0; i < parts.length; i++) {
+      var next = cur.children[parts[i]];
+      if (!next) return false;
+      cur = next;
+    }
+    return !!cur.dir;
+  }
+
+  // selectPath 只改高亮，不动树结构：单击后如果整棵树重画，双击就落在新节点上，永远等不到 dblclick。
+  function selectPath(p) {
+    S.selPath = p || '';
+    var host = $('dz-tree');
+    Array.prototype.forEach.call(host.querySelectorAll('.dz-node'), function (el) {
+      var self = el.dataset.dir || el.dataset.file || '';
+      el.classList.toggle('sel', self === S.selPath && S.selPath !== '');
+    });
+    paintSelPath();
+  }
+
+  // 文件面板底栏写的就是"当前焦点"：单击选中谁就写谁，没选中写未选择。
+  function paintSelPath() {
+    var el = $('dz-tree-path');
+    if (!el) return;
+    el.textContent = S.selPath || '未选择';
+    el.title = S.selPath || '';
   }
 
   async function reloadTree() {
@@ -594,6 +652,9 @@
 
   function openFile(path) {
     var found = S.tabs.filter(function (t) { return t.path === path; })[0];
+    // 打开也算选中：文件树里高亮跟着走，底栏路径与打开的文件一致。
+    S.selPath = path;
+    selectPath(path);
     if (found) { activate(path); return Promise.resolve(); }
     return api(unitUrl('/file') + '&path=' + enc(path)).then(function (d) {
       S.tabs.push({ path: path, content: d.content, lang: d.language, editable: d.editable, dirty: false, mtime: d.mtime || '' });

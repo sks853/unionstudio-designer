@@ -100,7 +100,7 @@
 .dz-work.bottom-folded .dz-bottom .dz-panels { display: none; }
 .dz-work.bottom-folded .dz-btabs { border-bottom: 0; }
 .dz-work.bottom-folded .dz-hsplit { display: none; }
-.dz-work.tree-folded .dz-tree-head, .dz-work.tree-folded .dz-tree-body { display: none; }
+.dz-work.tree-folded .dz-tree-head, .dz-work.tree-folded .dz-tree-body, .dz-work.tree-folded .dz-tree-path { display: none; }
 .dz-work.side-folded .dz-ptabs, .dz-work.side-folded .dz-panels { display: none; }
 
 .dz-rail {
@@ -127,7 +127,7 @@
 }
 .dz-tree-title { color: var(--dim); }
 
-.dz-tree-body { overflow: auto; padding: 6px; }
+.dz-tree-body { overflow: auto; padding: 6px; flex: 1; min-height: 0; }
 
 /* ---------- 文件树 ---------- */
 
@@ -138,6 +138,22 @@
 }
 .dz-node:hover { background: var(--panel2); }
 .dz-node.active { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+/* 单击选中：比"正在编辑"轻一档，两个状态叠在一起时仍能看出哪个开着。 */
+.dz-node.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.dz-node.sel.active { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+
+/* 文件面板底栏：写当前焦点（相对路径），和选择器的路径栏同一句话。 */
+.dz-tree-path {
+  flex: none;
+  padding: 5px 10px;
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .dz-node.dir { color: var(--txt); }
 .dz-node .dz-ind { display: flex; flex: none; height: 22px; }
 .dz-node .dz-ind i {
