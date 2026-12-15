@@ -500,13 +500,13 @@
     });
   }
 
-  // openProjectDir 打开一个已有目录：先列最近工程，再用系统目录浏览器挑新的。
+  // openProjectDir 打开一个已有工程：最近工程与「浏览本地文件夹」都直接列在同一个列表里。
   function openProjectDir() {
     var list = projects();
     var modal = $('dz-modal'), body = $('dz-modal-body');
     var ok = $('dz-modal-ok'), cancel = $('dz-modal-cancel');
     $('dz-modal-title').textContent = '打开工程';
-    var rows = list.length ? list.map(function (p) {
+    var rows = list.map(function (p) {
       return '<button type="button" class="dz-open-row" data-key="' + esc(p.key) + '">' +
         '<span class="dz-open-name">' + esc(p.name) + '</span>' +
         '<span class="dz-open-path">' + esc(p.path) + '</span>' +
@@ -514,20 +514,25 @@
         ' · 创建 ' + esc(fmtTime(p.createdAt) || '—') +
         (p.exists ? '' : ' · <b class="dz-start-bad">目录已不在</b>') + '</span>' +
         '</button>';
-    }).join('') : '<div class="dz-open-empty">还没有打开过工程。点「浏览文件夹…」挑一个插件工程目录。</div>';
-    body.innerHTML = '<div class="dz-open-hint">最近工程（按最近打开时间排序）</div>' +
-      '<div class="dz-open-list">' + rows + '</div>' +
-      '<div class="dz-open-tip">也可以直接浏览磁盘上的插件工程目录（里面有 plugin.json）或工程目录。</div>';
+    }).join('');
+    var browse = '<button type="button" class="dz-open-row dz-open-browse" id="dz-open-browse">' +
+      '<span class="dz-open-name">浏览本地文件夹</span>' +
+      '<span class="dz-open-path">' + esc((S.state && S.state.root) ? S.state.root + '\\projects' : '') + '</span>' +
+      '</button>';
+    body.innerHTML = (list.length
+      ? '<div class="dz-open-hint">最近工程</div><div class="dz-open-list">' + rows + '</div>'
+      : '') + '<div class="dz-open-list">' + browse + '</div>';
     var box = modal.querySelector('.dz-modal-box');
     if (box) box.classList.add('wide');
     modal.hidden = false;
-    ok.textContent = '浏览文件夹…';
+    // 弹窗只有一个去处：点哪一行就是哪一行，页脚不需要「确定」。
+    ok.hidden = true;
 
     var close = function () {
       modal.hidden = true;
       if (box) box.classList.remove('wide');
       ok.onclick = null; cancel.onclick = null;
-      ok.textContent = '确定';
+      ok.hidden = false;
       document.removeEventListener('keydown', onKey);
     };
     var onKey = function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); close(); } };
@@ -539,8 +544,8 @@
         openProject(k);
       });
     });
+    $('dz-open-browse').addEventListener('click', function () { close(); browseProjectDir(); });
     cancel.onclick = function () { close(); };
-    ok.onclick = function () { close(); browseProjectDir(); };
   }
 
   // 当前打开工程在磁盘上的绝对目录；没打开工程时为空。
@@ -2401,7 +2406,7 @@
           return;
         }
         var head = '<div class="dz-caps-head">协议版本 ' + esc(data.protocol || 1) +
-          ' · 共 ' + methods.length + ' 项 · 用到哪个调哪个，名下没有的方法一律回「不支持」</div>';
+          ' · 共 ' + methods.length + ' 项</div>';
         var rows = methods.map(function (m) {
           return '<div class="dz-cap">' +
             '<div class="dz-cap-top"><code>' + esc(m.name) + '</code><b>' + esc(m.title) + '</b></div>' +
