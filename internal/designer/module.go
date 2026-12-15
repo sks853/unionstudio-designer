@@ -115,6 +115,7 @@ func (m *Module) Routes() []platform.Route {
 		{Method: "POST", Pattern: "/api/designer/workspaces/open", Handler: m.handleWorkspaceOpen},
 		{Method: "POST", Pattern: "/api/designer/workspaces/active", Handler: m.handleWorkspaceActive},
 		{Method: "POST", Pattern: "/api/designer/workspaces/remove", Handler: m.handleWorkspaceRemove},
+		{Method: "POST", Pattern: "/api/designer/reveal", Handler: m.handleReveal},
 		{Method: "POST", Pattern: "/api/designer/units", Handler: m.handleUnitCreate},
 		{Method: "DELETE", Pattern: "/api/designer/units", Handler: m.handleUnitDelete},
 		{Method: "GET", Pattern: "/api/designer/tree", Handler: m.handleTree},

@@ -293,7 +293,6 @@
       return;
     }
     host.innerHTML = list.map(function (p) {
-      var kindText = p.kind === 'service' ? '常驻' : (p.kind === 'page' ? '页面' : '一次性');
       var bad = p.exists ? '' : '<span class="dz-start-bad">目录已不在</span>';
       var issues = p.issues > 0 ? '<span class="dz-start-bad">' + p.issues + ' 个问题</span>' : '';
       var rel = p.path, root = S.state && S.state.root;
@@ -302,31 +301,149 @@
       }
       return '<div class="dz-start-row" data-key="' + esc(p.key) + '" role="button" tabindex="0" title="打开 ' + esc(p.path) + '">' +
         '<span class="dz-start-name">' + esc(p.name) + '</span>' +
+        '<button type="button" class="mini ghost dz-start-more" data-more="' + esc(p.key) + '" title="更多" aria-haspopup="menu">…</button>' +
         '<span class="dz-start-path">' + esc(rel) + '</span>' +
-        '<span class="dz-start-meta"><span class="dz-start-count">' + kindText + '</span>' + issues + bad +
-        '<button type="button" class="mini ghost dz-start-del" data-del="' + esc(p.key) + '" title="仅从列表移除，不删除磁盘目录">移除</button></span>' +
+        '<span class="dz-start-meta">' + issues + bad + '</span>' +
         '<span class="dz-start-time"><i>最近打开 ' + esc(fmtTime(p.lastOpenedAt) || '—') + '</i><i>创建 ' + esc(fmtTime(p.createdAt) || '—') + '</i></span>' +
         '</div>';
     }).join('');
     Array.prototype.forEach.call(host.querySelectorAll('.dz-start-row'), function (row) {
       row.addEventListener('click', function (ev) {
-        if (ev.target.closest('[data-del]')) return;
+        if (ev.target.closest('[data-more]')) return;
         openProject(row.getAttribute('data-key'));
       });
       row.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openProject(row.getAttribute('data-key')); }
       });
     });
-    Array.prototype.forEach.call(host.querySelectorAll('[data-del]'), function (btn) {
+    Array.prototype.forEach.call(host.querySelectorAll('[data-more]'), function (btn) {
       btn.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        var key = btn.getAttribute('data-del');
-        var p = key.split('|');
-        post('/workspaces/remove', { id: p[0] })
-          .then(function () { return refresh(false); })
-          .catch(function (e) { say(e.message, true); });
+        var key = btn.getAttribute('data-more'), hit = null;
+        list.forEach(function (x) { if (x.key === key) hit = x; });
+        if (hit) projectMenu(btn, hit);
       });
     });
+  }
+
+  // ---------- 工程卡的「…」菜单 ----------
+
+  var KIND_TEXT = {
+    service: '常驻服务（长期运行，响应平台调度）',
+    page: '页面插件（只出界面，没有进程）',
+    oneshot: '一次性任务（平台调用一次，处理完就退出）'
+  };
+
+  // showMenu 在按钮下方贴一个动作菜单：点外面或按 Esc 收起，只挂一层。
+  var menuBox = null;
+  function closeMenu() {
+    if (!menuBox) return;
+    menuBox.remove();
+    menuBox = null;
+    document.removeEventListener('mousedown', menuOutside, true);
+    document.removeEventListener('keydown', menuEscape, true);
+  }
+  function menuOutside(ev) {
+    if (menuBox && !menuBox.contains(ev.target)) closeMenu();
+  }
+  function menuEscape(ev) {
+    if (ev.key === 'Escape') { ev.preventDefault(); closeMenu(); }
+  }
+  function showMenu(anchor, items) {
+    closeMenu();
+    var box = document.createElement('div');
+    box.className = 'dz-menu';
+    box.setAttribute('role', 'menu');
+    items.forEach(function (it) {
+      if (it.sep) {
+        var hr = document.createElement('div');
+        hr.className = 'dz-menu-sep';
+        box.appendChild(hr);
+        return;
+      }
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dz-menu-item' + (it.danger ? ' danger' : '');
+      b.setAttribute('role', 'menuitem');
+      b.textContent = it.label;
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        closeMenu();
+        it.run();
+      });
+      box.appendChild(b);
+    });
+    document.body.appendChild(box);
+    // 右对齐到按钮右下角；贴边时往回收，别让菜单跑出窗口。
+    var r = anchor.getBoundingClientRect();
+    var w = box.offsetWidth, h = box.offsetHeight;
+    var left = Math.min(r.right - w, window.innerWidth - w - 8);
+    var top = r.bottom + 4;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 4);
+    box.style.left = Math.max(8, left) + 'px';
+    box.style.top = top + 'px';
+    menuBox = box;
+    document.addEventListener('mousedown', menuOutside, true);
+    document.addEventListener('keydown', menuEscape, true);
+  }
+
+  function projectMenu(anchor, p) {
+    showMenu(anchor, [
+      { label: '打开', run: function () { openProject(p.key); } },
+      { label: '打开所在文件夹', run: function () { revealProject(p); } },
+      { label: '属性', run: function () { projectInfo(p); } },
+      { sep: true },
+      { label: '移除', danger: true, run: function () { removeProject(p); } }
+    ]);
+  }
+
+  function revealProject(p) {
+    post('/reveal', { ws: p.ws, unit: p.unit })
+      .then(function () { say('已在文件管理器中打开'); })
+      .catch(function (e) { say(e.message, true); });
+  }
+
+  function removeProject(p) {
+    post('/workspaces/remove', { id: p.ws })
+      .then(function () { return refresh(false); })
+      .catch(function (e) { say(e.message, true); });
+  }
+
+  // projectInfo 用只读弹窗摊开一个工程的属性，操作按钮不再挤在卡片上。
+  function projectInfo(p) {
+    var rows = [
+      ['名称', p.name],
+      ['标识', p.unit],
+      ['路径', p.path],
+      ['运行方式', KIND_TEXT[p.kind] || '一次性任务'],
+      ['状态', !p.exists ? '目录已不在' : (p.issues > 0 ? p.issues + ' 个问题' : '正常')],
+      ['创建', fmtTime(p.createdAt) || '—'],
+      ['最近打开', fmtTime(p.lastOpenedAt) || '—']
+    ];
+    info('工程属性', rows);
+  }
+
+  function info(title, rows) {
+    var modal = $('dz-info');
+    if (!modal) return;
+    $('dz-info-title').textContent = title;
+    $('dz-info-body').innerHTML = '<dl class="dz-kv dz-info-kv">' + rows.map(function (r) {
+      return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>';
+    }).join('') + '</dl>';
+    modal.hidden = false;
+    var close = function () {
+      modal.hidden = true;
+      $('dz-info-close').onclick = null;
+      modal.onclick = null;
+      document.removeEventListener('keydown', onKey);
+    };
+    var onKey = function (ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); close(); }
+    };
+    $('dz-info-close').onclick = close;
+    modal.onclick = function (ev) { if (ev.target === modal) close(); };
+    document.addEventListener('keydown', onKey);
+    $('dz-info-close').focus();
   }
 
   // openProject 接一个「工程」键（工作区｜单元）：打开它，并把它记成当前工程。
@@ -356,7 +473,7 @@
       { key: 'name', label: '名称', placeholder: '例如：探针示例' },
       { key: 'id', label: '标识（同时作为目录名）', placeholder: 'hello-probe' },
       { key: 'type', label: '类型', type: 'select', options: typeOpts },
-      { key: 'kind', label: '形态（页面类型忽略）', type: 'select', options: [{ value: 'oneshot', label: '一次性' }, { value: 'service', label: '常驻' }] }
+      { key: 'kind', label: '形态（页面类型忽略）', type: 'select', options: [{ value: 'oneshot', label: '一次性：调用完就退出' }, { value: 'service', label: '常驻：长期运行' }] }
     ]).then(function (v) {
       if (!v) return;
       var id = v.id.trim();
@@ -1405,7 +1522,7 @@
     html += '<div class="dz-sec"><h4>基本信息</h4>' +
       fInput('标识', 'id') + fInput('名称', 'name') +
       '<div class="dz-row2">' + fInput('版本', 'version') + fInput('形态', 'kind', {
-        options: [{ value: 'oneshot', label: '一次性' }, { value: 'service', label: '常驻' }]
+        options: [{ value: 'oneshot', label: '一次性：调用完就退出' }, { value: 'service', label: '常驻：长期运行' }]
       }) + '</div>' +
       fInput('说明', 'description', { placeholder: '说明这个插件做什么，可换行', multiline: true }) +
       '<div class="dz-row2">' + fInput('分组', 'container') + fInput('界面', 'ui.mode', {

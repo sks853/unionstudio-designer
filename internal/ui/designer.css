@@ -524,30 +524,52 @@
   padding: 18px; overflow: auto;
 }
 .dz-start-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.dz-start-head .dz-start-sub { flex-basis: 100%; }
 .dz-start-title { font-size: 14px; font-weight: 600; color: var(--txt); }
-.dz-start-sub { font-size: 12px; color: var(--dim); }
 .dz-start-list {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 10px; align-content: start;
 }
 .dz-start-empty { font-size: 12.5px; color: var(--dim); padding: 18px 2px; grid-column: 1 / -1; }
 .dz-start-row {
+  position: relative;
   display: flex; flex-direction: column; gap: 6px; align-items: stretch;
   padding: 12px 13px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--panel-2, transparent); cursor: pointer; min-height: 104px;
+  background: var(--panel-2, transparent); cursor: pointer;
 }
 .dz-start-row:hover { border-color: var(--accent); }
 .dz-start-row:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
-.dz-start-name { font-size: 13px; font-weight: 550; color: var(--txt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dz-start-name { font-size: 13px; font-weight: 550; color: var(--txt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 26px; }
 .dz-start-path { font-size: 11.5px; color: var(--dim); font-family: var(--mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dz-start-meta { display: flex; align-items: center; gap: 8px; margin-top: auto; }
-.dz-start-count { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
 .dz-start-bad { font-size: 11.5px; color: var(--warn, #d97706); white-space: nowrap; }
-.dz-start-del { margin-left: auto; opacity: .7; }
-.dz-start-row:hover .dz-start-del { opacity: 1; }
+.dz-start-more {
+  position: absolute; top: 5px; right: 5px; width: 22px; height: 22px;
+  display: grid; place-items: center; padding: 0; line-height: 1;
+  opacity: .55; font-size: 13px;
+}
+.dz-start-row:hover .dz-start-more, .dz-start-more:focus-visible { opacity: 1; }
 .dz-start-time { font-size: 11px; color: var(--dim2); display: flex; flex-direction: column; gap: 1px; }
 .dz-start-time i { font-style: normal; white-space: nowrap; }
+
+/* 工程卡的「…」菜单：贴按钮右下角弹出，一项一行，移除单独隔开 */
+.dz-menu {
+  position: fixed; z-index: 100; min-width: 150px; padding: 5px;
+  display: flex; flex-direction: column; gap: 1px;
+  background: var(--panel); border: 1px solid var(--line3); border-radius: 8px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .4);
+}
+.dz-menu-item {
+  display: block; width: 100%; box-sizing: border-box;
+  text-align: left; justify-content: flex-start;
+  border: 0; background: transparent; color: var(--txt);
+  font: inherit; font-size: 12.5px; padding: 7px 9px; border-radius: 5px; cursor: pointer;
+}
+.dz-menu-item:hover { background: rgba(255, 255, 255, .07); }
+.dz-menu-item.danger { color: var(--err); }
+.dz-menu-item.danger:hover { background: rgba(239, 68, 68, .14); }
+.dz-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.dz-info-kv { grid-template-columns: 76px 1fr; font-size: 12px; align-items: baseline; }
+.dz-info-kv dd { font-family: inherit; font-size: 12px; }
 .dz-ws-one { font-size: 12.5px; color: var(--txt); padding: 4px 0; }
 
 /* 打开工程弹窗：最近工程列表 + 目录浏览器 */
