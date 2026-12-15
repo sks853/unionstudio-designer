@@ -306,14 +306,11 @@
     host.innerHTML = list.map(function (p) {
       var bad = p.exists ? '' : '<span class="dz-start-bad">目录已不在</span>';
       var issues = p.issues > 0 ? '<span class="dz-start-bad">' + p.issues + ' 个问题</span>' : '';
-      var rel = p.path, root = S.state && S.state.root;
-      if (root && rel.toLowerCase().indexOf(String(root).toLowerCase()) === 0) {
-        rel = rel.slice(String(root).length).replace(/^\\+/, '');
-      }
+      // 路径给绝对值：工程不一定建在 run\projects 底下，相对路径认不出它是哪台机器上的哪一层。
       return '<div class="dz-start-row" data-key="' + esc(p.key) + '" role="button" tabindex="0" title="打开 ' + esc(p.path) + '">' +
         '<span class="dz-start-name">' + esc(p.name) + '</span>' +
         '<button type="button" class="mini ghost dz-start-more" data-more="' + esc(p.key) + '" title="更多" aria-haspopup="menu">…</button>' +
-        '<span class="dz-start-path">' + esc(rel) + '</span>' +
+        '<span class="dz-start-path" title="' + esc(p.path) + '">' + esc(p.path) + '</span>' +
         '<span class="dz-start-meta">' + issues + bad + '</span>' +
         '<span class="dz-start-time"><i>最近打开 ' + esc(fmtTime(p.lastOpenedAt) || '—') + '</i><i>创建 ' + esc(fmtTime(p.createdAt) || '—') + '</i></span>' +
         '</div>';
