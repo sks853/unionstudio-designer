@@ -227,6 +227,9 @@
   background: transparent; color: transparent; caret-color: var(--txt); overflow: auto;
 }
 #dz-ta::selection { background: rgba(76, 141, 255, .28); }
+/* 代码不是散文：浏览器的拼写/语法标记（波浪线）不该画在这层上。
+   标记由浏览器自己绘制，只能按规范声明去掉；不支持的浏览器会忽略这两条。 */
+#dz-ta::spelling-error, #dz-ta::grammar-error { text-decoration: none; }
 .dz-hl .k { color: #c792ea; }
 .dz-hl .s { color: #a5e075; }
 .dz-hl .c { color: #6a7686; font-style: italic; }
