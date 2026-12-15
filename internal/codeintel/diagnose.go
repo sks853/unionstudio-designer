@@ -61,10 +61,10 @@ func (idx *Index) Diagnose(src, path string, mf *plugin.Manifest) []Issue {
 		return dedupe(out)
 	}
 
-	// 插件没有自己的主函数：入口由设计器生成，作者只写五个时态与 Handle。
+	// 插件没有自己的主函数：入口由构建器注入，作者只写五个时态与 Handle。
 	if !isGeneratedEntry([]byte(src)) {
 		if line, col, ok := userMainAt([]byte(src)); ok {
-			add("error", "插件不能自己写 main", "进程入口由设计器生成：初始化和收尾写在 Create / Destroy，服务写在 Start / Stop", line, col)
+			add("error", "插件不能自己写 main", "进程入口由构建器注入：初始化和收尾写在 Create / Destroy，服务写在 Start / Stop", line, col)
 		}
 	}
 
@@ -362,7 +362,7 @@ func (idx *Index) CheckUnit(unitDir string) ManifestState {
 		if line, col, ok := userMainAt(b); ok {
 			st.Issues = append(st.Issues, Issue{Level: "error", Source: "code", Path: e.Name(), Line: line, Col: col,
 				Message: "插件不能自己写 main",
-				Hint:    "进程入口由设计器生成：初始化和收尾写在 Create / Destroy，服务写在 Start / Stop，别让插件自己从头跑"})
+				Hint:    "进程入口由构建器注入：初始化和收尾写在 Create / Destroy，服务写在 Start / Stop，别让插件自己从头跑"})
 		}
 	}
 	src := all.String()

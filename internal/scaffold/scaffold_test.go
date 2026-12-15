@@ -38,7 +38,7 @@ func TestCreateOneshot(t *testing.T) {
 	if err := Create(dir, spec); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	for _, name := range []string{"plugin.json", EntryFile, "plugin.go", "go.mod", "README.md", ".gitignore"} {
+	for _, name := range []string{"plugin.json", "plugin.go", "go.mod", "README.md", ".gitignore"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("缺文件 %s: %v", name, err)
 		}
@@ -80,12 +80,8 @@ func TestCreateOneshot(t *testing.T) {
 	if !strings.Contains(string(src), "func (im *impl) Describe()") || !strings.Contains(string(src), "func (im *impl) Handle(") {
 		t.Fatal("plugin.go 应实现 Describe 与 Handle 回调")
 	}
-	entry, err := os.ReadFile(filepath.Join(dir, EntryFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(entry), "sdk.Run(&impl{})") {
-		t.Fatal("生成入口应由设计器生成并调用 sdk.Run")
+	if _, err := os.Stat(filepath.Join(dir, EntryFile)); !os.IsNotExist(err) {
+		t.Fatal("入口不该落盘：构建时才注入")
 	}
 
 	gomod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -132,12 +128,8 @@ func TestCreateServiceAndPage(t *testing.T) {
 	if !strings.Contains(string(code), `plugin.PortEnv("http")`) {
 		t.Fatal("service 模板应读取注入端口")
 	}
-	entry, err := os.ReadFile(filepath.Join(svc, EntryFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(entry), "sdk.RunService(&impl{})") {
-		t.Fatal("service 入口应调用 sdk.RunService")
+	if _, err := os.Stat(filepath.Join(svc, EntryFile)); !os.IsNotExist(err) {
+		t.Fatal("入口不该落盘：构建时才注入")
 	}
 
 	page := filepath.Join(root, "page")
@@ -201,20 +193,22 @@ func TestCheckUserMain(t *testing.T) {
 	}
 }
 
-// 旧版本留下的 main.go（带生成标记）在重写入口时应当被清掉。
-func TestEnsureEntryDropsStaleMain(t *testing.T) {
+// 旧版本落盘的入口与带生成标记的 main.go，都应当在构建前被清掉。
+func TestCleanEntryDropsStaleFiles(t *testing.T) {
 	dir := t.TempDir()
 	stale := "// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改。\npackage main\n\nfunc main() {}\n"
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(stale), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteEntry(dir, plugin.KindOneshot, "demo"); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, EntryFile), []byte(stale), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "main.go")); err == nil {
-		t.Fatal("旧的 main.go 应被删除")
+	if err := CleanEntry(dir); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, EntryFile)); err != nil {
-		t.Fatalf("新入口没写出来: %v", err)
+	for _, name := range []string{"main.go", EntryFile} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			t.Fatalf("%s 应被删除", name)
+		}
 	}
 }

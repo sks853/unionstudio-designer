@@ -73,7 +73,7 @@ func (m *Module) handleRunStart(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 200*time.Second)
 	defer cancel()
-	build := m.run.Build(ctx, dir, mf.Entry)
+	build := m.run.BuildPlugin(ctx, dir, mf)
 	if !build.OK {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "build": build, "error": "构建失败，未运行"})
 		return

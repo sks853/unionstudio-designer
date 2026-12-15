@@ -52,7 +52,7 @@ func (m *Module) handleBuild(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "user_main", msg)
 		return
 	}
-	res := m.run.Build(r.Context(), dir, st.Manifest.Entry)
+	res := m.run.BuildPlugin(r.Context(), dir, st.Manifest)
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -90,7 +90,7 @@ func (m *Module) handlePublish(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "user_main", msg)
 			return
 		}
-		build = m.run.Build(r.Context(), dir, st.Manifest.Entry)
+		build = m.run.BuildPlugin(r.Context(), dir, st.Manifest)
 		if !build.OK {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "build": build, "error": "构建失败，未发布"})
 			return
@@ -145,7 +145,7 @@ func (m *Module) handleInstall(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "user_main", msg)
 			return
 		}
-		build = m.run.Build(r.Context(), dir, mf.Entry)
+		build = m.run.BuildPlugin(r.Context(), dir, mf)
 		if !build.OK {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "build": build, "error": "构建失败，未安装"})
 			return

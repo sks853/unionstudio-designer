@@ -164,12 +164,8 @@ func Create(dir string, spec Spec) error {
 		if spec.Kind == KindService {
 			tmpl = pluginServiceTmpl
 		}
-		// 作者文件：业务回调都写在这里。
+		// 作者文件：业务回调都写在这里。入口不落盘，构建时由构建器注入。
 		if err := writeGo(filepath.Join(dir, "plugin.go"), tmpl, spec); err != nil {
-			return err
-		}
-		// 入口文件：由设计器生成并维护，作者不改。
-		if err := WriteEntry(dir, spec.Kind, spec.ID); err != nil {
 			return err
 		}
 	}
@@ -182,40 +178,36 @@ func Create(dir string, spec Spec) error {
 	return workspace.WriteFileAtomic(filepath.Join(dir, ".gitignore"), []byte("# 构建产物与工作区缓存\n*.exe\n"+spec.ID+"\n.designer/\n"))
 }
 
-// EntryFile 是设计器拥有的进程入口文件名。它不是作者的代码：文件树里不显示，
-// 每次构建由设计器重写。作者写的只有 plugin.go 里的五个时态回调。
+// EntryFile 是构建器注入的入口文件名。它以 overlay 形式参加编译，不落工程目录；
+// 这里留这个名字只为了拒绝作者编辑同名文件、并清理旧版本落盘的那一份。
 const EntryFile = workspace.EntryFileName
 
-// entryMarker 是生成入口的头部标记，用来认出"这是我们写的"，从而安全地清理旧文件。
+// entryMarker 是旧版本生成入口的头部标记，用来认出"这是我们写的"，从而安全地清理。
 const entryMarker = "由 UnionStudioDesigner 生成"
 
-// EntryOwned 判断某个相对路径是不是设计器维护的入口文件。
+// EntryOwned 判断某个相对路径是不是构建器维护的入口文件。
 func EntryOwned(rel string) bool {
 	return strings.EqualFold(filepath.ToSlash(rel), EntryFile)
 }
 
-// WriteEntry 按形态重写入口文件：一次性调 Run，常驻调 RunService。
-func WriteEntry(dir, kind, id string) error {
-	tmpl := entryTmpl
-	if kind == plugin.KindService {
-		tmpl = entryServiceTmpl
-	}
-	if err := writeGo(filepath.Join(dir, EntryFile), tmpl, Spec{ID: id, Kind: kind}); err != nil {
+// CleanEntry 清掉以前版本落盘的入口：入口改为构建时注入，工程里不该再有这个文件。
+func CleanEntry(dir string) error {
+	if err := os.Remove(filepath.Join(dir, EntryFile)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	return dropStaleEntry(dir, EntryFile)
+	return dropStaleMain(dir)
 }
 
-// dropStaleEntry 删掉以前版本留下的、同样由设计器生成的旧入口（例如 main.go）。
-// 只删带生成标记的文件：作者自己写的同名文件不碰，交给 CheckUserMain 去报错。
-func dropStaleEntry(dir, keep string) error {
+// dropStaleMain 删掉以前版本留下的、带生成标记的旧入口（例如 main.go）。
+// 只删带标记的文件：作者自己写的同名文件不碰，交给 CheckUserMain 去报错。
+func dropStaleMain(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || strings.EqualFold(name, keep) || !strings.HasSuffix(strings.ToLower(name), ".go") {
+		if e.IsDir() || strings.EqualFold(name, EntryFile) || !strings.HasSuffix(strings.ToLower(name), ".go") {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, name))
@@ -262,12 +254,12 @@ func CheckUserMain(dir string) ([]string, error) {
 	return hits, nil
 }
 
-// EnsureEntry 在构建前把入口文件拉回正轨：作者误改、误删都能自动恢复。
+// EnsureEntry 在构建前清掉落盘的入口：入口由构建器注入，工程目录里不留文件。
 func EnsureEntry(dir string, mf *plugin.Manifest) error {
 	if mf == nil || mf.Entry == "" {
 		return nil
 	}
-	return WriteEntry(dir, mf.Kind, mf.ID)
+	return CleanEntry(dir)
 }
 
 func marshalJSON(v any) ([]byte, error) {
@@ -339,7 +331,7 @@ func readme(s Spec) string {
 	if s.Kind != KindPage {
 		b.WriteString("\n业务写在 `plugin.go`：插件没有自己的 main，只有五个时态和一个响应回调。\n")
 		b.WriteString("`Create` / `Start` / `Stop` / `Destroy` / `Heartbeat` 由 US 拉起的运行时按序调度，`Handle` 应答平台请求。\n")
-		b.WriteString("`" + EntryFile + "` 是设计器生成的入口，文件树里不显示，每次构建都会重写。\n")
+		b.WriteString("入口由构建器在编译时注入，工程里没有、也不该有 main 文件。\n")
 	}
 	b.WriteString("\n在 UnionStudio Designer 里点「构建 → 联调 → 安装」即可完成一次闭环。\n")
 	return b.String()

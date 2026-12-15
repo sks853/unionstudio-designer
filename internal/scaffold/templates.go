@@ -1,34 +1,9 @@
 package scaffold
 
-// entryTmpl 是设计器生成的进程入口：一次性形态。
-// 平台拥有 main，插件作者不碰它；每次构建都会按清单重写一遍。
-const entryTmpl = `// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改，也不要另写 main。
-// 入口只做一件事：把插件挂到运行时上，握手、心跳、生命周期调度都在 SDK 里。
-package main
-
-import "unionstudio/platform/plugin/sdk"
-
-func main() {
-	sdk.Run(&impl{})
-}
-`
-
-// entryServiceTmpl 是常驻形态的进程入口，生命周期同样由平台托管。
-const entryServiceTmpl = `// 由 UnionStudioDesigner 生成，每次构建都会重写：不要手改，也不要另写 main。
-// 入口只做一件事：把插件挂到运行时上，握手、心跳、生命周期调度都在 SDK 里。
-package main
-
-import "unionstudio/platform/plugin/sdk"
-
-func main() {
-	sdk.RunService(&impl{})
-}
-`
-
 // pluginTmpl 是作者唯一的业务文件：只写五个时态与响应回调，不写 main、不碰帧协议。
 const pluginTmpl = `// {{.Name}}：US 一次性插件。
 //
-// 入口由设计器生成，进程由 US 拉起；这里只写插件的五个时态和响应回调：
+// 入口由构建器注入，进程由 US 拉起；这里只写插件的五个时态和响应回调：
 //
 //	Create    进程起来、握手完成：读配置、建连、准备资源
 //	Start     开始对外服务
@@ -92,7 +67,7 @@ func (im *impl) Handle(req plugin.Request, host *sdk.Host) plugin.Response {
 // pluginServiceTmpl 是常驻插件：Create 准备、Start 起监听、Stop 收尾、Heartbeat 上报负载。
 const pluginServiceTmpl = `// {{.Name}}：US 常驻插件。
 //
-// 入口由设计器生成，进程由 US 拉起并托管；这里只写五个时态和响应回调：
+// 入口由构建器注入，进程由 US 拉起并托管；这里只写五个时态和响应回调：
 //
 //	Create    读配置、准备资源
 //	Start     在平台注入的端口上起监听
