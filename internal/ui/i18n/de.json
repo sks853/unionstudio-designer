@@ -243,5 +243,17 @@
   "非法 cookie 已拒绝": "Ungültiges Cookie abgelehnt",
   "页面插件（只出界面，没有进程）": "Seiten-Plugin (nur Oberfläche, kein Prozess)",
   "项": " Einträge",
-  "默认": "Standard"
+  "默认": "Standard",
+  "上移": "Nach oben",
+  "下移": "Nach unten",
+  "删除": "Löschen",
+  "默认值": "Standard",
+  "必填": "Erforderlich",
+  "按实例配置": "Pro Instanz",
+  "带说明": "Mit Hilfe",
+  "占位提示": "Platzhalter",
+  "可调用的插件": "Aufrufbare Plugins",
+  "插件标识，回车加入": "Plugin-Kennung, Enter zum Hinzufügen",
+  "声明的能力": "Deklarierte Fähigkeiten",
+  "能力名，回车加入": "Fähigkeit, Enter zum Hinzufügen"
 }

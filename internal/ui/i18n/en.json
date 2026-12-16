@@ -243,5 +243,17 @@
   "非法 cookie 已拒绝": "Invalid cookie rejected",
   "页面插件（只出界面，没有进程）": "Page plugin (UI only, no process)",
   "项": " items",
-  "默认": "Default"
+  "默认": "Default",
+  "上移": "Move up",
+  "下移": "Move down",
+  "删除": "Delete",
+  "默认值": "Default",
+  "必填": "Required",
+  "按实例配置": "Per instance",
+  "带说明": "With help",
+  "占位提示": "Placeholder",
+  "可调用的插件": "Callable plugins",
+  "插件标识，回车加入": "Plugin id, Enter to add",
+  "声明的能力": "Declared capabilities",
+  "能力名，回车加入": "Capability, Enter to add"
 }

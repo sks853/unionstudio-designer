@@ -243,5 +243,17 @@
   "非法 cookie 已拒绝": "Cookie invalide refusé",
   "页面插件（只出界面，没有进程）": "Plugin de page (interface seule, sans processus)",
   "项": " éléments",
-  "默认": "Par défaut"
+  "默认": "Par défaut",
+  "上移": "Monter",
+  "下移": "Descendre",
+  "删除": "Supprimer",
+  "默认值": "Valeur par défaut",
+  "必填": "Obligatoire",
+  "按实例配置": "Par instance",
+  "带说明": "Avec aide",
+  "占位提示": "Espace réservé",
+  "可调用的插件": "Plugins appelables",
+  "插件标识，回车加入": "Identifiant, Entrée pour ajouter",
+  "声明的能力": "Capacités déclarées",
+  "能力名，回车加入": "Capacité, Entrée pour ajouter"
 }

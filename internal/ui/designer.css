@@ -94,12 +94,12 @@
 
 .dz-work {
   flex: 1; min-height: 0;
-  --w-tree: 236px; --w-side: 392px; --h-bottom: 232px;
+  --w-tree: 236px; --h-bottom: 232px;
   display: flex; flex-direction: column; gap: 6px;
 }
 .dz-main { flex: 1; min-height: 0; display: flex; gap: 6px; }
 @media (max-width: 1360px) {
-  .dz-work { --w-tree: 198px; --w-side: 330px; --h-bottom: 200px; }
+  .dz-work { --w-tree: 198px; --h-bottom: 200px; }
 }
 
 /* 拖动条：视觉上是一道缝，鼠标进来才亮。 */
@@ -110,24 +110,21 @@
 }
 .dz-resizing, .dz-resizing * { cursor: inherit !important; user-select: none !important; }
 
-.dz-tree, .dz-editor, .dz-side, .dz-bottom {
+.dz-tree, .dz-editor, .dz-bottom {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
 }
 .dz-tree { width: var(--w-tree); flex: none; }
-.dz-side { width: var(--w-side); flex: none; }
 .dz-editor { flex: 1; min-width: 0; }
 .dz-bottom { height: var(--h-bottom); flex: none; }
 
 /* 折叠态：只剩一条竖边，点一下就回来。 */
 .dz-work.tree-folded .dz-tree { width: 30px; }
-.dz-work.side-folded .dz-side { width: 30px; }
 .dz-work.bottom-folded .dz-bottom { height: 30px; }
 .dz-work.bottom-folded .dz-bottom .dz-panels { display: none; }
 .dz-work.bottom-folded .dz-btabs { border-bottom: 0; }
 .dz-work.bottom-folded .dz-hsplit { display: none; }
 .dz-work.tree-folded .dz-tree-head, .dz-work.tree-folded .dz-tree-body, .dz-work.tree-folded .dz-tree-path { display: none; }
-.dz-work.side-folded .dz-ptabs, .dz-work.side-folded .dz-panels { display: none; }
 
 .dz-rail {
   flex: 1; width: 100%; border: 0; background: transparent; color: var(--dim);
@@ -140,7 +137,7 @@
 #dz-bottom-fold svg { transition: transform .12s ease; }
 #dz-bottom-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
 
-.dz-tree, .dz-editor, .dz-side {
+.dz-tree, .dz-editor {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
 }
@@ -228,6 +225,21 @@
 .dz-tab .x:hover { color: var(--err); background: transparent; }
 
 .dz-code { position: relative; flex: 1; min-height: 0; display: flex; background: var(--bg2); }
+
+/* 工程配置页：打开 .uspp 才占编辑区，写代码时看不见。 */
+.dz-pg { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg2); }
+.dz-pgtabs {
+  flex: none; display: flex; align-items: center; gap: 2px; padding: 0 10px;
+  border-bottom: 1px solid var(--line); background: var(--bg2);
+}
+.dz-pgtabs button {
+  border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 12px;
+  padding: 9px 12px 8px; cursor: pointer; border-bottom: 2px solid transparent;
+}
+.dz-pgtabs button:hover { color: var(--txt); }
+.dz-pgtabs button.active { color: var(--txt); border-bottom-color: var(--accent); }
+.dz-pgbody { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 32px; }
+.dz-ppanel { max-width: 940px; }
 .dz-gutter {
   flex: none; width: 52px; padding: 10px 6px 30vh 0; text-align: right;
   font: 12.5px/1.55 var(--mono); color: var(--dim2); overflow: hidden;
@@ -402,6 +414,11 @@
 .dz-field { display: flex; flex-direction: column; gap: 4px; }
 .dz-field > label { margin: 0; font-size: 10.5px; color: var(--dim); }
 .dz-field input, .dz-field select, .dz-field textarea { font-size: 12px; padding: 6px 8px; }
+.dz-field input[readonly] { color: var(--dim); background: var(--bg2); cursor: default; }
+.dz-in-line {
+  width: 100%; box-sizing: border-box; font-size: 12px; padding: 6px 8px;
+  font-family: inherit; color: var(--txt); background: var(--panel); border: 1px solid var(--line2); border-radius: 6px;
+}
 .dz-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .dz-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .dz-actions > button { flex: none; }
@@ -420,6 +437,7 @@
   background: var(--panel3); border: 1px solid var(--line2); font-family: var(--mono); font-size: 10.5px; color: var(--txt);
 }
 .dz-chip button { border: 0; background: transparent; color: var(--dim2); padding: 0; font-size: 11px; }
+.dz-chip b { font-weight: 400; }
 .dz-chip button:hover { color: var(--err); background: transparent; }
 .dz-chip-in { width: 110px; padding: 3px 7px !important; font-size: 11px !important; }
 
@@ -431,6 +449,26 @@
 .dz-table input, .dz-table select { padding: 4px 6px; font-size: 11px; }
 .dz-table .rm { border: 0; background: transparent; color: var(--dim2); padding: 0 3px; }
 .dz-table .rm:hover { color: var(--err); background: transparent; }
+
+/* 参数：一条一张卡，键名、类型、默认值一行看全，右边是排序与删除。 */
+.dz-cfg {
+  display: flex; flex-direction: column; gap: 8px; padding: 9px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel2);
+}
+.dz-cfg-head { display: grid; grid-template-columns: minmax(120px, 1fr) 128px auto; gap: 8px; align-items: center; }
+.dz-cfg-head input { font-family: var(--mono); }
+.dz-cfg-ops { display: flex; gap: 1px; }
+.dz-cfg-ops button {
+  border: 1px solid transparent; background: transparent; color: var(--dim2);
+  padding: 3px 6px; border-radius: 5px; cursor: pointer; font-size: 12px; line-height: 1;
+}
+.dz-cfg-ops button:hover { color: var(--txt); background: var(--panel3); border-color: var(--line2); }
+.dz-cfg-ops button.rm:hover { color: var(--err); }
+.dz-cfg-ops button:disabled { color: var(--dim3, #6b7280); cursor: default; background: transparent; border-color: transparent; }
+.dz-cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dz-cfg-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--dim); }
+.dz-cfg-grid input, .dz-cfg-grid select, .dz-cfg-grid textarea { font-size: 12px; padding: 5px 7px; width: 100%; box-sizing: border-box; }
+.dz-cfg-foot { display: flex; align-items: center; gap: 16px; }
 
 .dz-problems { display: flex; flex-direction: column; gap: 6px; }
 .dz-problem {

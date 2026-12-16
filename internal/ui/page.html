@@ -65,55 +65,49 @@
 
       <section class="dz-editor">
         <div class="dz-tabs" id="dz-tabs"></div>
-        <div class="dz-code">
+        <div class="dz-code" id="dz-code">
           <div class="dz-gutter" id="dz-gutter"></div>
           <div class="dz-layer">
             <pre class="dz-hl" id="dz-hl" aria-hidden="true"></pre>
             <textarea id="dz-ta" spellcheck="false" autocomplete="off" aria-label="代码"></textarea>
           </div>
         </div>
-      </section>
-
-      <div class="dz-vsplit" data-split="side" title="拖动调整右栏宽度"></div>
-
-      <aside class="dz-side" id="dz-side">
-        <div class="dz-ptabs" id="dz-ptabs">
-          <button type="button" data-p="manifest" class="active">信息</button>
-          <button type="button" data-p="probe">调用</button>
-          <button type="button" data-p="caps">能力</button>
-          <span class="dz-grow"></span>
-          <button type="button" class="dz-ico-btn sm" id="dz-side-fold" title="收起属性配置" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M6.4 3.4L11 8l-4.6 4.6"/></svg></button>
-        </div>
-        <div class="dz-panels">
-          <div class="dz-panel" data-panel="manifest">
-            <div class="dz-manifest" id="dz-manifest"></div>
+        <div class="dz-pg" id="dz-pg" hidden>
+          <div class="dz-pgtabs" id="dz-pg-tabs">
+            <button type="button" data-pp="manifest" class="active">属性</button>
+            <button type="button" data-pp="probe">调用</button>
+            <button type="button" data-pp="caps">能力</button>
           </div>
-
-          <div class="dz-panel" data-panel="probe" hidden>
-            <div class="dz-form">
-              <div class="dz-field">
-                <label for="dz-op">操作</label>
-                <select id="dz-op"></select>
-              </div>
-              <div class="dz-field">
-                <label for="dz-args">参数（JSON）</label>
-                <textarea id="dz-args" rows="3" placeholder='{"hello":"world"}'></textarea>
-              </div>
-              <label class="chk"><input type="checkbox" id="dz-badcookie"><span>用错误凭证发送</span></label>
-              <div class="dz-actions">
-                <button type="button" class="mini primary" id="dz-probe-run">发送</button>
-              </div>
+          <div class="dz-pgbody">
+            <div class="dz-ppanel" data-panel="manifest">
+              <div class="dz-manifest" id="dz-manifest"></div>
             </div>
-            <div class="dz-probe-sum" id="dz-probe-sum"></div>
-            <div class="dz-trace" id="dz-trace"></div>
-          </div>
-
-          <div class="dz-panel" data-panel="caps" hidden>
-            <div class="dz-caps" id="dz-caps"></div>
+            <div class="dz-ppanel" data-panel="probe" hidden>
+              <div class="dz-manifest" id="dz-call"></div>
+              <div class="dz-sec"><h4>发起调用</h4><div class="dz-form">
+                <div class="dz-field">
+                  <label for="dz-op">操作</label>
+                  <select id="dz-op"></select>
+                </div>
+                <div class="dz-field">
+                  <label for="dz-args">参数（JSON）</label>
+                  <textarea id="dz-args" rows="3" placeholder='{"hello":"world"}'></textarea>
+                </div>
+                <label class="chk"><input type="checkbox" id="dz-badcookie"><span>用错误凭证发送</span></label>
+                <div class="dz-actions">
+                  <button type="button" class="mini primary" id="dz-probe-run">发送</button>
+                </div>
+              </div></div>
+              <div class="dz-probe-sum" id="dz-probe-sum"></div>
+              <div class="dz-trace" id="dz-trace"></div>
+            </div>
+            <div class="dz-ppanel" data-panel="caps" hidden>
+              <div class="dz-manifest" id="dz-caps-top"></div>
+              <div class="dz-sec"><h4>平台提供的方法</h4><div class="dz-caps" id="dz-caps"></div></div>
+            </div>
           </div>
         </div>
-        <button type="button" class="dz-rail" id="dz-side-rail" title="展开属性配置" hidden><span>属性配置</span></button>
-      </aside>
+      </section>
     </div>
 
     <div class="dz-hsplit" data-split="bottom" title="拖动调整底部高度"></div>
