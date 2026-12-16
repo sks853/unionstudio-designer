@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+- 界面支持平台七种语言：页面文案以中文源文为键，`internal/ui/i18n/*.json` 提供英、日、韩、德、法、俄六种译文，启动时并进平台字典；换词只作用于文本与提示属性，不参与逻辑（`internal/ui/ui.go`、`internal/ui/designer.js`）。
+- 删掉 `Lang: "zh"`：语言由平台提供，设计器不再把界面钉成中文，设置页重新出现语言项。
 - 联调用例改用构建器的入口注入编译示例插件：模板已不再自带 `main`，直接 `go build` 会缺主函数。
 - `docs/api.md`、`docs/architecture.md` 按现状重写：补 `.uspp` 工程文件、运行与调试、信息面板的 `stamp`、`/api/designer/fs`、预览反代、发布产物 `.usp`；措辞统一为「平台」。
 

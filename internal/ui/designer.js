@@ -14,6 +14,66 @@
   var $ = function (id) { return document.getElementById(id); };
   var apiBase = '/api/designer';
 
+  // ---------- 界面语言 ----------
+  // 文案以中文源文为键：平台把产品词典并进 window.__i18n，这里按当前语言换词。
+  // 换词只发生在文本节点与提示属性上，不参与任何逻辑判断，代码里仍是中文一份。
+  var T = (function () {
+    var dict = {};
+    var CJK = /[\u4e00-\u9fff]/;
+    var keys = [];
+    var ATTRS = ['title', 'placeholder', 'aria-label'];
+    var quiet = false;
+
+    // 词典由壳子在页面末尾注入，本页脚本可能先跑：取用时才读，不依赖加载顺序。
+    function ready() {
+      if (keys.length) return true;
+      dict = window.__i18n || {};
+      keys = Object.keys(dict).filter(function (k) { return CJK.test(k); })
+        .sort(function (a, b) { return b.length - a.length; });
+      return keys.length > 0;
+    }
+
+    // text 逐字扫描：命中已有的键就换成译文，没命中的原样照抄，
+    // 于是「已保存 foo.go」这类拼接出来的句子也能整段换掉。
+    function text(s) {
+      if (!s || !CJK.test(s) || !ready()) return s;
+      var out = '', i = 0;
+      while (i < s.length) {
+        var hit = '';
+        for (var n = 0; n < keys.length; n++) {
+          if (s.startsWith(keys[n], i)) { hit = keys[n]; break; }
+        }
+        if (hit) { out += dict[hit]; i += hit.length; } else { out += s.charAt(i); i++; }
+      }
+      return out;
+    }
+
+    function walk(n) {
+      if (n.nodeType === 3) {
+        var v = text(n.nodeValue);
+        if (v !== n.nodeValue) n.nodeValue = v;
+        return;
+      }
+      if (n.nodeType !== 1) return;
+      for (var a = 0; a < ATTRS.length; a++) {
+        var attr = ATTRS[a], cur = n.getAttribute(attr);
+        if (cur) {
+          var w = text(cur);
+          if (w !== cur) n.setAttribute(attr, w);
+        }
+      }
+      for (var c = n.firstChild; c; c = c.nextSibling) walk(c);
+    }
+
+    function apply(el) {
+      if (quiet || !el || !ready()) return;
+      quiet = true;
+      try { walk(el); } finally { quiet = false; }
+    }
+
+    return { ready: ready, text: text, apply: apply };
+  })();
+
   var S = {
     state: null,
     ws: '',
@@ -2827,6 +2887,19 @@
   bindEditor();
   loadLayout();
   syncPanes();
+  // 首屏静态文案先换一遍；之后每个局部重绘都由观察器补一遍。
+  T.apply(root);
+  window.addEventListener('DOMContentLoaded', function () { T.apply(root); });
+  if (window.MutationObserver) {
+    var tick = 0;
+    new MutationObserver(function () {
+      if (tick) return;
+      tick = window.requestAnimationFrame(function () { tick = 0; T.apply(root); });
+    }).observe(root, {
+      childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ['title', 'placeholder', 'aria-label']
+    });
+  }
   // 右栏开着「信息」时每两秒对一次清单的修改时间：改了磁盘就自己重读。
   setInterval(watchManifest, 2000);
   if (!$('dz-problems').innerHTML) $('dz-problems').innerHTML = '<div class="dz-empty">没有问题</div>';

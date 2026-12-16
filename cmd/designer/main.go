@@ -90,22 +90,39 @@ func main() {
 		}()
 	}
 
+	// 界面词典与导航文案合成一份交给平台：缺一份就少一种语言，页面仍能用。
+	dicts, err := ui.Dicts()
+	if err != nil {
+		fatal(err)
+	}
+	if dicts["zh"] == nil {
+		dicts["zh"] = map[string]string{}
+	}
+	dicts["zh"]["nav.designer"] = "插件设计器"
+	for lang, label := range map[string]string{
+		"en": "Plugin designer",
+		"ja": "プラグイン設計",
+		"ko": "플러그인 디자이너",
+		"de": "Plugin-Designer",
+		"fr": "Concepteur de plugins",
+		"ru": "Дизайнер плагинов",
+	} {
+		if dicts[lang] == nil {
+			dicts[lang] = map[string]string{}
+		}
+		dicts[lang]["nav.designer"] = label
+	}
+
 	err = platform.Run(platform.Options{
 		Name:       "UnionStudio Designer",
 		Version:    version,
 		Commit:     commit,
 		BuildTime:  buildTime,
 		ConfigPath: cfgPath,
-		// 设计器界面只有中文一套文案，就钉死中文：否则浏览器发英文
-		// Accept-Language 时，平台壳子会变英文、正文还是中文。
-		Lang: "zh",
 		// 页面文案走平台字典：内核先合并这份词典再渲染，
 		// 导航、副标题、浏览器标题都从同一处取字，产品侧不再改壳子 DOM。
-		Dict: map[string]map[string]string{
-			"zh": {
-				"nav.designer": "插件设计器",
-			},
-		},
+		// 界面词典由页面资源目录提供，语言与平台内置的七种一致。
+		Dict: dicts,
 		Pages: []platform.Page{{
 			ID: "designer", Label: "插件设计器", LabelKey: "nav.designer",
 			Icon: "✎", Order: 20,

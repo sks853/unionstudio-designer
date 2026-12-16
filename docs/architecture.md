@@ -26,10 +26,12 @@ internal/probe      协议联调
 internal/debugger   stdio 调试会话（断点、单步、快照）
 internal/preview    预览进程托管与反代
 internal/buildx     构建、打包、安装
-internal/ui         页面与静态资源
+internal/ui         页面、静态资源与界面词典
 ```
 
 依赖方向自上而下，`codeintel`、`probe`、`debugger` 不认识 HTTP，也不认识工程之外的东西；`designer` 只做编排。这样补全、联调、调试都能在测试里单独跑。
+
+界面语言由平台提供：`internal/ui/i18n/<lang>.json` 是「中文源文 → 译文」的词典，编译时内嵌，启动时并进平台字典，页面与脚本照旧写中文，按当前语言换词。六种译文与平台内置的七种语言对齐，缺一条只留中文，不会让页面空掉。
 
 ## 数据
 
