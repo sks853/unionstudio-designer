@@ -1485,16 +1485,23 @@
   function loadManifest() {
     if (!S.unit) return Promise.resolve();
     return api(unitUrl('/manifest')).then(function (d) {
-      S.manifest = d;
-      S.draft = JSON.parse(JSON.stringify(d.manifest || defaultManifest()));
-      normalizeDraft();
-      renderManifest();
-      renderProbeOps();
-      // 问题列表要跟着清单刷新：构建成功后 entry 已存在，旧的“还没构建”必须消失。
-      S.issues = d.issues || [];
-      renderIssues();
-      renderGutter();
+      applyManifest(d);
     }).catch(function (e) { say(e.message, true); });
+  }
+
+  // applyManifest 把服务端读到的清单铺到面板上：首次载入、外部改动重读都走这里。
+  function applyManifest(d) {
+    S.manifest = d;
+    S.manifestStamp = d.stamp || 0;
+    S.draftDirty = false;
+    S.draft = JSON.parse(JSON.stringify(d.manifest || defaultManifest()));
+    normalizeDraft();
+    renderManifest();
+    renderProbeOps();
+    // 问题列表要跟着清单刷新：构建成功后 entry 已存在，旧的“还没构建”必须消失。
+    S.issues = d.issues || [];
+    renderIssues();
+    renderGutter();
   }
 
   function normalizeDraft() {
@@ -1570,15 +1577,18 @@
       d.capabilities.map(function (c, i) {
         return '<span class="dz-chip">' + esc(c) + '<button data-cap-del="' + i + '" title="移除">×</button></span>';
       }).join('') +
-      '<input class="dz-chip-in" id="mf-cap-in" placeholder="输入后回车"></div>' +
-      '<div style="font-size:10.5px;color:var(--dim2)">「说明」由平台内置应答，其余每个操作都要在这里声明，平台按它放行</div></div>';
+      '<input class="dz-chip-in" id="mf-cap-in" placeholder="输入后回车"></div></div>';
 
-    html += '<div class="dz-sec"><h4>可调用的插件</h4><div class="dz-chips" id="mf-calls">' +
-      d.calls.map(function (c, i) {
+    // calls 记的是「这个插件能叫谁」：* 单独做成一个开关，别让人去背通配符。
+    var callAll = d.calls.indexOf('*') >= 0;
+    var callList = d.calls.filter(function (c) { return c !== '*'; });
+    html += '<div class="dz-sec"><h4>调用其他插件</h4><div class="dz-chips" id="mf-calls">' +
+      callList.map(function (c, i) {
         return '<span class="dz-chip">' + esc(c) + '<button data-call-del="' + i + '" title="移除">×</button></span>';
       }).join('') +
-      '<input class="dz-chip-in" id="mf-call-in" placeholder="插件标识，回车载入"></div>' +
-      '<div style="font-size:10.5px;color:var(--dim2)">用宿主方法 plugin.call 调别家插件时要写在这里；留空表示谁都不调，填 * 表示不限。平台按它放行，没写的一律拒绝</div></div>';
+      '<input class="dz-chip-in" id="mf-call-in" placeholder="对方的标识，回车加入"></div>' +
+      '<label class="chk"><input type="checkbox" id="mf-call-all"' + (callAll ? ' checked' : '') +
+      '><span>所有插件都给调</span></label></div>';
 
     html += '<div class="dz-sec"><h4>参数</h4>';
     if (!d.config.length) {
@@ -1623,7 +1633,6 @@
       html += '</div>';
     }
 
-    html += '<div class="dz-actions"><button class="mini ghost" id="mf-reload">重新读取</button></div>';
     html += '<div class="dz-empty" id="mf-err" hidden style="color:var(--err)"></div>';
 
     host.innerHTML = html;
@@ -1676,14 +1685,15 @@
       });
     });
 
-    // 可调用的插件：与能力同一套「回车加入、点叉移除」的操作习惯。
+    // 调用其他插件：与能力同一套「回车加入、点叉移除」的操作习惯；
+    // 「所有插件都给调」是 calls 里的 *，用开关表示，不让作者记通配符。
     var callIn = $('mf-call-in');
     if (callIn) {
       callIn.addEventListener('keydown', function (ev) {
         if (ev.key !== 'Enter') return;
         ev.preventDefault();
         var v = callIn.value.trim().toLowerCase();
-        if (!v) return;
+        if (!v || v === '*') return;
         if (S.draft.calls.indexOf(v) < 0) S.draft.calls.push(v);
         renderManifest();
         scheduleManifestSave();
@@ -1693,11 +1703,23 @@
     }
     host.querySelectorAll('[data-call-del]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        S.draft.calls.splice(Number(btn.dataset.callDel), 1);
+        var list = S.draft.calls.filter(function (c) { return c !== '*'; });
+        list.splice(Number(btn.dataset.callDel), 1);
+        if (S.draft.calls.indexOf('*') >= 0) list.unshift('*');
+        S.draft.calls = list;
         renderManifest();
         scheduleManifestSave();
       });
     });
+    var callAll = $('mf-call-all');
+    if (callAll) {
+      callAll.addEventListener('change', function () {
+        var rest = S.draft.calls.filter(function (c) { return c !== '*'; });
+        S.draft.calls = callAll.checked ? ['*'].concat(rest) : rest;
+        renderManifest();
+        scheduleManifestSave();
+      });
+    }
 
     host.querySelectorAll('.dz-cfg-row').forEach(function (row) {
       var i = Number(row.dataset.row);
@@ -1748,16 +1770,27 @@
       renderManifest();
       scheduleManifestSave();
     });
-
-    var reload = $('mf-reload');
-    if (reload) reload.addEventListener('click', function () { loadManifest(); });
   }
 
   // 清单也走自动生效：结构按钮（增删能力/参数/端口）立即存，
   // 输入框在失焦后存，避免每敲一个字符就写一次磁盘。
   function scheduleManifestSave() {
+    S.draftDirty = true;
     clearTimeout(S.manifestTimer);
     S.manifestTimer = setTimeout(function () { S.manifestTimer = null; saveManifest(true); }, 500);
+  }
+
+  // watchManifest 每两秒问一次清单的修改时间：文件在磁盘上变了（编辑器保存、
+  // 外部工具改了 plugin.json）就自己重读，面板上没有「重新读取」这种东西。
+  // 手上有没存完的改动时不覆盖，作者还在打字。
+  function watchManifest() {
+    if (!S.unit || document.hidden) return;
+    if (paneOn.side !== 'manifest' || isFolded('side')) return;
+    if (S.draftDirty || S.manifestTimer) return;
+    api(unitUrl('/manifest')).then(function (d) {
+      if (!d || !d.stamp || d.stamp === S.manifestStamp) return;
+      applyManifest(d);
+    }).catch(function () { });
   }
 
   function flushManifest() {
@@ -1815,10 +1848,12 @@
     return api('/manifest', { method: 'PUT', body: JSON.stringify({ ws: S.ws, unit: S.unit, manifest: body }) })
       .then(function (st) {
         S.manifest = st;
+        S.manifestStamp = st.stamp || 0;
+        S.draftDirty = false;
         S.issues = st.issues || [];
         renderIssues();
         renderGutter();
-        if (!quiet) say('清单已生效');
+        if (!quiet) say('已保存');
         if (S.tabs.some(function (t) { return t.path === 'plugin.json'; })) {
           var t = S.tabs.filter(function (x) { return x.path === 'plugin.json'; })[0];
           api(unitUrl('/file') + '&path=plugin.json').then(function (d) {
@@ -1932,7 +1967,7 @@
     return {
       handshake: '握手',
       request: '请求',
-      host: '宿主',
+      host: '平台',
       heartbeat: '心跳',
       response: '响应',
       error: '错误',
@@ -2045,7 +2080,7 @@
       var kind = mf.kind || 'oneshot';
       log.textContent = lines.length ? lines.join('\n')
         : (res.running
-          ? (kind === 'service' ? '（还没有输出）' : '（一次性插件没有 Web 页面：用「调用」发一帧看响应）')
+          ? (kind === 'service' ? '（还没有输出）' : '（一次性插件没有 Web 页面：用「调用」发一次看响应）')
           : '（还没有输出）');
       log.scrollTop = log.scrollHeight;
     }
@@ -2410,11 +2445,10 @@
       .then(function (data) {
         var methods = (data && data.methods) || [];
         if (!methods.length) {
-          box.innerHTML = '<div class="dz-caps-empty">这一版没有注册任何宿主方法。</div>';
+          box.innerHTML = '<div class="dz-caps-empty">平台没有提供可调用的方法。</div>';
           return;
         }
-        var head = '<div class="dz-caps-head">协议版本 ' + esc(data.protocol || 1) +
-          ' · 共 ' + methods.length + ' 项</div>';
+        var head = '<div class="dz-caps-head">共 ' + methods.length + ' 项</div>';
         var rows = methods.map(function (m) {
           return '<div class="dz-cap">' +
             '<div class="dz-cap-top"><code>' + esc(m.name) + '</code><b>' + esc(m.title) + '</b></div>' +
@@ -2431,7 +2465,7 @@
 
   // ---------- 面板切换 ----------
   //
-  // 面板分两处停：右栏放"看信息"的（清单 / 调用 / 能力），底部放"看输出"的
+  // 面板分两处停：右栏放"看信息"的（信息 / 调用 / 能力），底部放"看输出"的
   // （问题 / 构建 / 运行 / 调试）。两处各自记住自己当前那一个，互不顶掉。
 
   var PANE_OF = {
@@ -2793,6 +2827,8 @@
   bindEditor();
   loadLayout();
   syncPanes();
+  // 右栏开着「信息」时每两秒对一次清单的修改时间：改了磁盘就自己重读。
+  setInterval(watchManifest, 2000);
   if (!$('dz-problems').innerHTML) $('dz-problems').innerHTML = '<div class="dz-empty">没有问题</div>';
   refresh(false).then(function () {
     renderProbeOps();

@@ -78,11 +78,11 @@
 
       <aside class="dz-side" id="dz-side">
         <div class="dz-ptabs" id="dz-ptabs">
-          <button type="button" data-p="manifest" class="active">清单</button>
+          <button type="button" data-p="manifest" class="active">信息</button>
           <button type="button" data-p="probe">调用</button>
           <button type="button" data-p="caps">能力</button>
           <span class="dz-grow"></span>
-          <button type="button" class="dz-ico-btn sm" id="dz-side-fold" title="收起右栏" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M6.4 3.4L11 8l-4.6 4.6"/></svg></button>
+          <button type="button" class="dz-ico-btn sm" id="dz-side-fold" title="收起属性配置" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M6.4 3.4L11 8l-4.6 4.6"/></svg></button>
         </div>
         <div class="dz-panels">
           <div class="dz-panel" data-panel="manifest">
@@ -96,12 +96,12 @@
                 <select id="dz-op"></select>
               </div>
               <div class="dz-field">
-                <label for="dz-args">参数（JSON，原样作为 data 传给插件）</label>
+                <label for="dz-args">参数（JSON）</label>
                 <textarea id="dz-args" rows="3" placeholder='{"hello":"world"}'></textarea>
               </div>
-              <label class="chk"><input type="checkbox" id="dz-badcookie"><span>错误握手凭证（验证拒绝路径）</span></label>
+              <label class="chk"><input type="checkbox" id="dz-badcookie"><span>用错误凭证发送</span></label>
               <div class="dz-actions">
-                <button type="button" class="mini primary" id="dz-probe-run">发送一帧</button>
+                <button type="button" class="mini primary" id="dz-probe-run">发送</button>
               </div>
             </div>
             <div class="dz-probe-sum" id="dz-probe-sum"></div>
@@ -112,7 +112,7 @@
             <div class="dz-caps" id="dz-caps"></div>
           </div>
         </div>
-        <button type="button" class="dz-rail" id="dz-side-rail" title="展开右栏" hidden><span>清单</span></button>
+        <button type="button" class="dz-rail" id="dz-side-rail" title="展开属性配置" hidden><span>属性配置</span></button>
       </aside>
     </div>
 

@@ -75,12 +75,12 @@ func (idx *Index) Diagnose(src, path string, mf *plugin.Manifest) []Issue {
 		case plugin.KindService:
 			if m := reRun.FindStringIndex(stripComments(src)); m != nil && !reRunSvc.MatchString(src) {
 				line, col := offsetPos(fset, m[0])
-				add("warn", "清单是 service 形态，但入口按一次性插件生成（sdk.Run）", "常驻插件要用 sdk.RunService，否则平台收不到心跳", line, col)
+				add("warn", "plugin.json 声明常驻，但入口按一次性插件生成（sdk.Run）", "常驻插件要用 sdk.RunService，否则平台收不到心跳", line, col)
 			}
 		default:
 			if m := reRunSvc.FindStringIndex(stripComments(src)); m != nil {
 				line, col := offsetPos(fset, m[0])
-				add("warn", "清单是 oneshot 形态，但入口按常驻插件生成（sdk.RunService）", "一次性插件要用 sdk.Run，处理完一帧就退出", line, col)
+				add("warn", "plugin.json 声明一次性，但入口按常驻插件生成（sdk.RunService）", "一次性插件要用 sdk.Run，处理完一帧就退出", line, col)
 			}
 		}
 	}
@@ -154,7 +154,7 @@ func (idx *Index) Diagnose(src, path string, mf *plugin.Manifest) []Issue {
 	// 入口文件是设计器生成的（sdk.Run / sdk.RunService），不该按业务代码要求它。
 	generatedEntry := strings.Contains(src, "sdk.Run(") || strings.Contains(src, "sdk.RunService(")
 	if mf != nil && mf.Entry != "" && !generatedEntry && !strings.Contains(src, `"describe"`) && !strings.Contains(src, "Describe()") {
-		add("info", "没有应答「说明」请求", "平台靠「说明」取展示名与能力清单，缺失时列表里只剩目录名", 1, 1)
+		add("info", "没有应答「说明」请求", "平台靠「说明」取展示名与能力列表，缺失时列表里只剩目录名", 1, 1)
 	}
 
 	return dedupe(out)
@@ -299,6 +299,9 @@ type ManifestState struct {
 	Code     []string          `json:"code"`
 	Missing  bool              `json:"missing"`
 	Extra    map[string]string `json:"extra,omitempty"`
+	// Stamp 是 plugin.json 的修改时间：界面靠它发现文件在磁盘上变了，
+	// 自己去重新读，不用人点“重新读取”。
+	Stamp int64 `json:"stamp,omitempty"`
 }
 
 // CheckUnit 读取单元目录下的 plugin.json 与 Go 源码，做一致性检查。
@@ -308,8 +311,11 @@ func (idx *Index) CheckUnit(unitDir string) ManifestState {
 	if err != nil {
 		st.Missing = true
 		st.Issues = append(st.Issues, Issue{Level: "error", Source: "manifest", Path: plugin.ManifestFile, Line: 1, Col: 1,
-			Message: "缺少 plugin.json", Hint: "在「清单」面板里填基本信息后保存即可生成"})
+			Message: "缺少 plugin.json", Hint: "在「信息」面板里填基本信息后保存即可生成"})
 		return st
+	}
+	if info, err := os.Stat(filepath.Join(unitDir, plugin.ManifestFile)); err == nil {
+		st.Stamp = info.ModTime().UnixNano()
 	}
 	st.Raw = string(raw)
 	mf, err := plugin.ParseManifest(raw)
@@ -322,7 +328,7 @@ func (idx *Index) CheckUnit(unitDir string) ManifestState {
 
 	if base := filepath.Base(unitDir); mf.ID != base {
 		st.Issues = append(st.Issues, Issue{Level: "error", Source: "manifest", Path: plugin.ManifestFile, Line: 1, Col: 1,
-			Message: fmt.Sprintf("清单 id 是 %s，与目录名 %s 不一致", mf.ID, base),
+			Message: fmt.Sprintf("plugin.json 的 id 是 %s，与目录名 %s 不一致", mf.ID, base),
 			Hint:    "平台按目录名扫描插件，id 必须与目录名相同"})
 	}
 	if mf.Entry != "" {
@@ -382,8 +388,8 @@ func (idx *Index) CheckUnit(unitDir string) ManifestState {
 				continue
 			}
 			st.Issues = append(st.Issues, Issue{Level: "warn", Source: "manifest", Path: plugin.ManifestFile, Line: 1, Col: 1,
-				Message: fmt.Sprintf("代码实现了 op %q，但清单没有声明同名能力", op),
-				Hint:    "平台按能力清单放行「说明」以外的操作，缺声明会导致调用被拒"})
+				Message: fmt.Sprintf("代码实现了 op %q，但 plugin.json 里没有声明同名能力", op),
+				Hint:    "除了「说明」，每个操作都要在这里声明，缺声明的调用会被拒"})
 		}
 		if mf.Kind == plugin.KindService && mf.Service != nil {
 			for _, p := range mf.Service.Ports {
