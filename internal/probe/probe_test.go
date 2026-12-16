@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"unionstudio/platform/plugin"
+	"unionstudio/platform/plugin/buildx"
 
 	"unionstudiodesigner/internal/scaffold"
 )
@@ -43,12 +44,20 @@ func buildDemo(t *testing.T) string {
 		t.Fatalf("scaffold: %v", err)
 	}
 	exe := filepath.Join(dir, scaffold.ExeName("demo"))
-	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-o", exe, ".")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("构建示例插件失败: %v\n%s", err, out)
+	// 入口由构建器注入：模板里没有 main，直接 go build 会缺主函数。
+	raw, err := os.ReadFile(filepath.Join(dir, plugin.ManifestFile))
+	if err != nil {
+		t.Fatalf("读示例清单: %v", err)
 	}
+	mf, err := plugin.ParseManifest(raw)
+	if err != nil {
+		t.Fatalf("解析示例清单: %v", err)
+	}
+	res := (&buildx.Runner{}).BuildPlugin(context.Background(), dir, mf)
+	if !res.OK {
+		t.Fatalf("构建示例插件失败: %s\n%s", res.Error, res.Output)
+	}
+	exe = res.Exe
 	return exe
 }
 
@@ -147,4 +156,3 @@ func TestRunEchoArgs(t *testing.T) {
 		t.Fatalf("响应里没有回传参数: %+v", res.Frames)
 	}
 }
-
