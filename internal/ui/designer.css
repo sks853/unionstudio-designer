@@ -19,8 +19,31 @@
   background: linear-gradient(180deg, var(--panel2), var(--panel));
   border: 1px solid var(--line);
 }
-.dz-lbl { font-size: 11px; color: var(--dim); margin: 0; }
 .dz-sel { width: auto; min-width: 180px; max-width: 320px; padding: 5px 8px; font-size: 12px; }
+
+/* 工程菜单：新建/打开/关闭都收在这里，不排成一排等误点。 */
+.dz-projmenu { position: relative; }
+.dz-projmenu-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; justify-content: flex-start;
+  background: none; border: 0; border-radius: 7px; color: var(--txt);
+  font: inherit; font-size: 12.5px; line-height: 1.2; cursor: pointer;
+}
+.dz-projmenu-btn:hover, .dz-projmenu.open .dz-projmenu-btn { background: var(--panel2); }
+.dz-caret { font-size: 9px; color: var(--dim2); }
+.dz-projmenu-pop {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 70; min-width: 168px;
+  padding: 5px; background: var(--panel); border: 1px solid var(--line3);
+  border-radius: 8px; box-shadow: 0 12px 30px rgba(0, 0, 0, .4);
+  display: flex; flex-direction: column; gap: 1px;
+}
+.dz-projmenu-pop button {
+  display: block; width: 100%; padding: 7px 9px; text-align: left; justify-content: flex-start;
+  background: transparent; border: 0; border-radius: 5px; color: var(--txt);
+  font: inherit; font-size: 12.5px; line-height: 1.2; cursor: pointer;
+}
+.dz-projmenu-pop button:hover { background: rgba(255, 255, 255, .07); }
+.dz-projmenu-pop button:disabled { color: var(--dim2); cursor: default; }
+.dz-projmenu-pop button:disabled:hover { background: transparent; }
 .dz-sep { width: 1px; height: 18px; background: var(--line2); margin: 0 2px; }
 .dz-envbar { position: relative; }
 .dz-env-toggle.on { color: var(--txt); border-color: var(--line3); }

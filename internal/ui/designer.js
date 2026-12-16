@@ -245,6 +245,15 @@
     }).catch(function (e) { say(e.message, true); });
   }
 
+  // 工程菜单的开合只有一处：按钮、动作、点外面、Esc 都走它。
+  function closeProjMenu() {
+    var menu = $('dz-menu-proj');
+    if (!menu) return;
+    menu.classList.remove('open');
+    $('dz-menu-proj-btn').setAttribute('aria-expanded', 'false');
+    $('dz-menu-proj-pop').hidden = true;
+  }
+
   function renderBar() {
     var sel = $('dz-ws');
     var one = $('dz-ws-one');
@@ -283,13 +292,10 @@
     S.start = !!on;
     $('dz-start').hidden = !on;
     $('dz-work').hidden = on;
-    $('dz-ws-new').hidden = on;
-    $('dz-ws-open').hidden = on;
-    // 开始页本身就是工程入口：顶栏不再重复一个「工程」下拉与关闭。
+    // 开始页本身就是工程入口：顶栏不再重复一个工程菜单与切换下拉。
+    $('dz-menu-proj').hidden = on;
     $('dz-ws').hidden = on;
     $('dz-ws-one').hidden = on;
-    $('dz-ws-lbl').hidden = on;
-    $('dz-ws-close').hidden = on;
     // 没有工程就没有构建、运行、调试、停止可谈：连那条空工具栏一起收掉，
     // 不留一排点不动的图标在那儿问"这是干什么的"。
     var bar = $('dz-bar');
@@ -2639,15 +2645,30 @@
   }
 
   function bindUI() {
+    var projMenu = $('dz-menu-proj');
+    $('dz-menu-proj-btn').addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = !projMenu.classList.contains('open');
+      projMenu.classList.toggle('open', open);
+      $('dz-menu-proj-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
+      $('dz-menu-proj-pop').hidden = !open;
+    });
+    document.addEventListener('click', function (e) {
+      if (!projMenu.contains(e.target)) closeProjMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeProjMenu();
+    });
+
     $('dz-ws').addEventListener('change', function (ev) {
       var key = ev.target.value;
       if (!key) { closeWorkspace(); return; }
       openProject(key);
     });
 
-    $('dz-ws-new').addEventListener('click', newProject);
-    $('dz-ws-open').addEventListener('click', openProjectDir);
-    $('dz-ws-close').addEventListener('click', closeWorkspace);
+    $('dz-ws-new').addEventListener('click', function () { closeProjMenu(); newProject(); });
+    $('dz-ws-open').addEventListener('click', function () { closeProjMenu(); openProjectDir(); });
+    $('dz-ws-close').addEventListener('click', function () { closeProjMenu(); closeWorkspace(); });
     $('dz-start-new').addEventListener('click', newProject);
     $('dz-start-open').addEventListener('click', openProjectDir);
 

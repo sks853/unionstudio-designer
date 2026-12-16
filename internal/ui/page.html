@@ -4,12 +4,16 @@
 
 <div class="dz" id="page-designer" spellcheck="false">
   <div class="dz-bar" id="dz-bar">
-    <label class="dz-lbl" for="dz-ws" id="dz-ws-lbl">工程</label>
-    <select id="dz-ws" class="dz-sel" aria-label="切换最近工程"></select>
+    <div class="dz-projmenu" id="dz-menu-proj">
+      <button type="button" class="dz-projmenu-btn" id="dz-menu-proj-btn" aria-haspopup="menu" aria-expanded="false">工程<span class="dz-caret" aria-hidden="true">▾</span></button>
+      <div class="dz-projmenu-pop" id="dz-menu-proj-pop" role="menu" hidden>
+        <button type="button" role="menuitem" id="dz-ws-new">新建工程</button>
+        <button type="button" role="menuitem" id="dz-ws-open">打开工程</button>
+        <button type="button" role="menuitem" id="dz-ws-close">关闭工程</button>
+      </div>
+    </div>
+    <select id="dz-ws" class="dz-sel" aria-label="切换工程"></select>
     <span class="dz-ws-one" id="dz-ws-one" hidden></span>
-    <button type="button" class="mini ghost" id="dz-ws-new">新建工程</button>
-    <button type="button" class="mini ghost" id="dz-ws-open">打开工程</button>
-    <button type="button" class="mini ghost" id="dz-ws-close">关闭</button>
     <span class="dz-grow"></span>
     <div class="dz-tools" id="dz-tools">
       <button type="button" class="dz-ico-btn" id="dz-build" title="构建（Ctrl+B）"><svg viewBox="0 0 16 16"><path d="M10.6 2.4a3.4 3.4 0 0 0-4.3 4.4L2.6 10.5a1.2 1.2 0 0 0 0 1.7l1.2 1.2a1.2 1.2 0 0 0 1.7 0l3.7-3.7a3.4 3.4 0 0 0 4.4-4.3l-2 2-1.9-.4-.4-1.9z"/></svg></button>
