@@ -215,7 +215,7 @@ func (m *Module) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 	switch req.Type {
 	case workspace.UnitUSPage:
 		spec.Kind = scaffold.KindPage
-		spec.Description = "纯页面插件：只有清单与页面。"
+		spec.Description = "纯页面插件：只有 plugin.json 与页面。"
 	case "", workspace.UnitUSPlugin:
 		spec.Kind = req.Kind
 		if spec.Kind != scaffold.KindService {
@@ -343,7 +343,7 @@ func (m *Module) handleUnitCreate(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(spec.Name) == "" {
 			spec.Name = req.ID
 		}
-		spec.Description = "纯页面插件：只有清单与页面。"
+		spec.Description = "纯页面插件：只有 plugin.json 与页面。"
 	case "", workspace.UnitUSPlugin:
 		spec.Kind = req.Kind
 		if spec.Kind != scaffold.KindService {

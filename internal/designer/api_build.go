@@ -31,7 +31,7 @@ func (m *Module) handleBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	st := m.idx.CheckUnit(dir)
 	if st.Manifest == nil {
-		fail(w, http.StatusBadRequest, "invalid_manifest", "清单不可用，先修清单再构建")
+		fail(w, http.StatusBadRequest, "invalid_manifest", "plugin.json 有问题，先修好再构建")
 		return
 	}
 	if st.Manifest.Entry == "" {
@@ -73,7 +73,7 @@ func (m *Module) handlePublish(w http.ResponseWriter, r *http.Request) {
 	}
 	st := m.idx.CheckUnit(dir)
 	if st.Manifest == nil {
-		fail(w, http.StatusBadRequest, "invalid_manifest", "清单不可用，先修清单再发布")
+		fail(w, http.StatusBadRequest, "invalid_manifest", "plugin.json 有问题，先修好再发布")
 		return
 	}
 	build := buildx.Result{OK: true}
@@ -127,7 +127,7 @@ func (m *Module) handleInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	st := m.idx.CheckUnit(dir)
 	if st.Manifest == nil {
-		fail(w, http.StatusBadRequest, "invalid_manifest", "清单不可用，先修清单再安装")
+		fail(w, http.StatusBadRequest, "invalid_manifest", "plugin.json 有问题，先修好再安装")
 		return
 	}
 	mf := st.Manifest

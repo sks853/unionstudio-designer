@@ -29,7 +29,7 @@ func (m *Module) handleDebugStart(w http.ResponseWriter, r *http.Request) {
 	}
 	st := m.idx.CheckUnit(dir)
 	if st.Manifest == nil {
-		fail(w, http.StatusBadRequest, "invalid_manifest", "清单不可用，先修清单再调试")
+		fail(w, http.StatusBadRequest, "invalid_manifest", "plugin.json 有问题，先修好再调试")
 		return
 	}
 	snap, err := m.dbg.Start(debugger.StartOptions{

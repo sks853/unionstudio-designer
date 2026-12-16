@@ -259,7 +259,7 @@ func Run(parent context.Context, o Options) *Result {
 		res.Error = fmt.Sprintf("握手字段不符：CoreProtocolVersion=%d ProtocolVersion=%d Network=%q Protocol=%q",
 			hs.CoreProtocolVersion, hs.ProtocolVersion, hs.Network, hs.Protocol)
 	} else if hs.Mode != o.Kind {
-		res.Error = fmt.Sprintf("握手 Mode=%q 与清单 kind=%q 不一致", hs.Mode, o.Kind)
+		res.Error = fmt.Sprintf("握手申报的形态 %q 与 plugin.json 里的 %q 不一致", hs.Mode, o.Kind)
 	} else {
 		res.HandshakeOK = true
 	}

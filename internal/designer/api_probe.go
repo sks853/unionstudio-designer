@@ -33,7 +33,7 @@ func (m *Module) handleProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	st := m.idx.CheckUnit(dir)
 	if st.Manifest == nil {
-		fail(w, http.StatusBadRequest, "invalid_manifest", "清单不可用，先修清单")
+		fail(w, http.StatusBadRequest, "invalid_manifest", "plugin.json 有问题，先修好")
 		return
 	}
 	mf := st.Manifest

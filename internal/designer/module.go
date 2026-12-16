@@ -264,7 +264,7 @@ type unitType struct {
 }
 
 var unitTypes = []unitType{
-	{ID: workspace.UnitUSPlugin, Label: "US 插件", Hint: "带进程的插件：一次性或常驻，可用清单声明能力与参数",
+	{ID: workspace.UnitUSPlugin, Label: "US 插件", Hint: "带进程的插件：一次性或常驻，在 plugin.json 里声明能力与参数",
 		Kinds: []string{scaffold.KindOneshot, scaffold.KindService}},
 	{ID: workspace.UnitUSPage, Label: "页面包", Hint: "纯页面插件：只提供 plugin.json 与 page.html，不起进程",
 		Kinds: []string{scaffold.KindPage}},

@@ -310,7 +310,7 @@ func (s *Session) start() {
 		return
 	}
 	if hs.Mode != o.Kind {
-		s.setStatus("failed", fmt.Sprintf("握手 Mode=%q 与清单 kind=%q 不一致", hs.Mode, o.Kind))
+		s.setStatus("failed", fmt.Sprintf("握手申报的形态 %q 与 plugin.json 里的 %q 不一致", hs.Mode, o.Kind))
 		s.Stop()
 		return
 	}

@@ -49,7 +49,7 @@ func (m *Module) handleRunStart(w http.ResponseWriter, r *http.Request) {
 	}
 	st := m.idx.CheckUnit(dir)
 	if st.Manifest == nil {
-		fail(w, http.StatusBadRequest, "invalid_manifest", "清单不可用，先修清单再运行")
+		fail(w, http.StatusBadRequest, "invalid_manifest", "plugin.json 有问题，先修好再运行")
 		return
 	}
 	mf := st.Manifest
