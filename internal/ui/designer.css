@@ -19,28 +19,33 @@
   background: linear-gradient(180deg, var(--panel2), var(--panel));
   border: 1px solid var(--line);
 }
-.dz-sel { width: auto; min-width: 180px; max-width: 320px; padding: 5px 8px; font-size: 12px; }
-
-/* 工程菜单：新建/打开/关闭都收在这里，不排成一排等误点。 */
+/* 工程切换器：顶上那颗就是当前工程名，点开才出工程列表与新建/打开/关闭。
+   菜单挂在标题下面，不另立一个"工程"按钮，也没有第二排按钮。 */
 .dz-projmenu { position: relative; }
 .dz-projmenu-btn {
-  display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; justify-content: flex-start;
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; max-width: 340px;
   background: none; border: 0; border-radius: 7px; color: var(--txt);
   font: inherit; font-size: 12.5px; line-height: 1.2; cursor: pointer;
 }
+.dz-projname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dz-projmenu-btn:hover, .dz-projmenu.open .dz-projmenu-btn { background: var(--panel2); }
-.dz-caret { font-size: 9px; color: var(--dim2); }
+.dz-caret { font-size: 9px; color: var(--dim2); flex: none; }
 .dz-projmenu-pop {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: 70; min-width: 168px;
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 70; min-width: 208px; max-width: 380px;
   padding: 5px; background: var(--panel); border: 1px solid var(--line3);
   border-radius: 8px; box-shadow: 0 12px 30px rgba(0, 0, 0, .4);
   display: flex; flex-direction: column; gap: 1px;
 }
 .dz-projmenu-pop button {
-  display: block; width: 100%; padding: 7px 9px; text-align: left; justify-content: flex-start;
+  display: flex; align-items: center; justify-content: flex-start; width: 100%; padding: 7px 9px; text-align: left;
   background: transparent; border: 0; border-radius: 5px; color: var(--txt);
   font: inherit; font-size: 12.5px; line-height: 1.2; cursor: pointer;
 }
+.dz-projlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 当前工程打勾：和 IDE 的工程选择一样，看一眼就知道在哪。 */
+.dz-check { margin-left: auto; padding-left: 10px; color: var(--accent2); flex: none; }
+.dz-projlist { display: flex; flex-direction: column; gap: 1px; max-height: 260px; overflow: auto; }
+.dz-projsep { height: 1px; background: var(--line2); margin: 4px 2px; }
 .dz-projmenu-pop button:hover { background: rgba(255, 255, 255, .07); }
 .dz-projmenu-pop button:disabled { color: var(--dim2); cursor: default; }
 .dz-projmenu-pop button:disabled:hover { background: transparent; }
@@ -592,7 +597,6 @@
 .dz-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .dz-info-kv { grid-template-columns: 76px 1fr; font-size: 12px; align-items: baseline; }
 .dz-info-kv dd { font-family: inherit; font-size: 12px; }
-.dz-ws-one { font-size: 12.5px; color: var(--txt); padding: 4px 0; }
 
 /* 打开工程弹窗：最近工程列表 + 目录浏览器 */
 .dz-open-hint { font-size: 11.5px; color: var(--dim2); margin-bottom: 6px; }

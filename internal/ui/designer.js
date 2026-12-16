@@ -255,8 +255,7 @@
   }
 
   function renderBar() {
-    var sel = $('dz-ws');
-    var one = $('dz-ws-one');
+    var nameEl = $('dz-ws-name');
     var list = projects();
     var sbPath = $('dz-sb-path');
     // 状态栏左侧写工程目录的绝对路径：多人共用一台机器时，"hello-probe" 这点信息不够。
@@ -267,23 +266,27 @@
     if (sbPath) sbPath.textContent = (cur && cur.path) || '未打开工程';
     // 开始页自带工程入口：顶栏不摆工程控件。
     if (S.start) {
-      sel.hidden = true; one.hidden = true;
-      sel.innerHTML = '';
-      sel.disabled = true;
+      if (nameEl) nameEl.textContent = '未打开工程';
+      var emptyHost = $('dz-proj-list');
+      if (emptyHost) emptyHost.innerHTML = '';
       return;
     }
-    // 只有一个工程时下拉没有可选项：直接显示工程名，别给一个点不动的控件。
-    var single = list.length === 1 && S.ws && S.unit;
-    sel.hidden = single;
-    one.hidden = !single;
-    if (single) one.textContent = list[0].name;
-    var opts = list.map(function (p) {
-      return '<option value="' + esc(p.key) + '"' + (p.ws === S.ws && p.unit === S.unit ? ' selected' : '') + '>' + esc(p.name) + '</option>';
-    }).join('');
-    if (!opts) opts = '<option value="">（还没有工程）</option>';
-    else if (!S.ws || !S.unit) opts = '<option value="" selected>（未打开工程）</option>' + opts;
-    sel.innerHTML = opts;
-    sel.disabled = !list.length;
+    // 顶栏那颗按钮就是当前工程名：点它才出工程列表与新建/打开/关闭，
+    // 不再另立一个"工程"标签，也没有第二排按钮。
+    if (nameEl) nameEl.textContent = (cur && cur.name) || '未打开工程';
+    var host = $('dz-proj-list');
+    if (host) {
+      host.innerHTML = list.map(function (p) {
+        var on = p.ws === S.ws && p.unit === S.unit;
+        return '<button type="button" role="menuitemradio" aria-checked="' + (on ? 'true' : 'false') +
+          '" data-key="' + esc(p.key) + '"' + (on ? ' class="on"' : '') + '>' +
+          '<span class="dz-projlabel">' + esc(p.name) + '</span>' +
+          (on ? '<span class="dz-check" aria-hidden="true">✓</span>' : '') +
+          '</button>';
+      }).join('');
+    }
+    var sep = $('dz-proj-sep');
+    if (sep) sep.hidden = !list.length;
     $('dz-ws-close').disabled = !S.ws;
   }
 
@@ -292,10 +295,8 @@
     S.start = !!on;
     $('dz-start').hidden = !on;
     $('dz-work').hidden = on;
-    // 开始页本身就是工程入口：顶栏不再重复一个工程菜单与切换下拉。
+    // 开始页本身就是工程入口：顶栏不再重复工程控件。
     $('dz-menu-proj').hidden = on;
-    $('dz-ws').hidden = on;
-    $('dz-ws-one').hidden = on;
     // 没有工程就没有构建、运行、调试、停止可谈：连那条空工具栏一起收掉，
     // 不留一排点不动的图标在那儿问"这是干什么的"。
     var bar = $('dz-bar');
@@ -2660,10 +2661,11 @@
       if (e.key === 'Escape') closeProjMenu();
     });
 
-    $('dz-ws').addEventListener('change', function (ev) {
-      var key = ev.target.value;
-      if (!key) { closeWorkspace(); return; }
-      openProject(key);
+    $('dz-proj-list').addEventListener('click', function (ev) {
+      var item = ev.target.closest('button[data-key]');
+      if (!item) return;
+      closeProjMenu();
+      openProject(item.getAttribute('data-key'));
     });
 
     $('dz-ws-new').addEventListener('click', function () { closeProjMenu(); newProject(); });
